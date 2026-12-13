@@ -96,6 +96,9 @@ private enum class LastWateredMode { TODAY, DATE, UNKNOWN }
 
 private val TimePresets = listOf(15 to 0)
 
+/** Быстрый выбор периодичности; 7 дней намеренно нет — только через «Свой интервал». */
+private val IntervalPresets = listOf(5, 6)
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AddPlantScreen(
@@ -110,14 +113,13 @@ fun AddPlantScreen(
 
     var name by rememberSaveable { mutableStateOf(plant?.name ?: "") }
     var species by rememberSaveable { mutableStateOf(plant?.species ?: "") }
-    var location by rememberSaveable { mutableStateOf(plant?.location ?: "") }
     var note by rememberSaveable { mutableStateOf(plant?.note ?: "") }
     var photoPath by rememberSaveable { mutableStateOf(plant?.photoPath) }
 
     var remindersEnabled by rememberSaveable {
         mutableStateOf(plant?.remindersEnabled ?: true)
     }
-    var intervalDays by rememberSaveable { mutableIntStateOf(plant?.intervalDays ?: 7) }
+    var intervalDays by rememberSaveable { mutableIntStateOf(plant?.intervalDays ?: 5) }
     var timeHour by rememberSaveable { mutableIntStateOf(plant?.reminderHour ?: 15) }
     var timeMinute by rememberSaveable { mutableIntStateOf(plant?.reminderMinute ?: 0) }
     val initialLastWatered = plant?.lastWatered
@@ -223,7 +225,7 @@ fun AddPlantScreen(
                             val resolved = buildPlant(
                                 name = name,
                                 species = species,
-                                location = location,
+                                location = plant?.location ?: "",
                                 note = note,
                                 photoPath = photoPath,
                                 remindersEnabled = remindersEnabled,
@@ -306,18 +308,6 @@ fun AddPlantScreen(
 
             item {
                 OutlinedTextField(
-                    value = location,
-                    onValueChange = { location = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Местоположение") },
-                    placeholder = { Text("Гостиная, подоконник") },
-                    singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
-                )
-            }
-
-            item {
-                OutlinedTextField(
                     value = note,
                     onValueChange = { note = it },
                     modifier = Modifier.fillMaxWidth(),
@@ -342,6 +332,7 @@ fun AddPlantScreen(
                 item {
                     IntervalChips(
                         intervalDays = intervalDays,
+                        onSelect = { intervalDays = it },
                         onCustomClick = {
                             intervalInput = intervalDays.toString()
                             showIntervalDialog = true
@@ -690,20 +681,30 @@ private fun ReminderSwitch(
 @Composable
 private fun IntervalChips(
     intervalDays: Int,
+    onSelect: (Int) -> Unit,
     onCustomClick: () -> Unit,
 ) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    val isPreset = intervalDays in IntervalPresets
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        IntervalPresets.forEach { days ->
+            ChoiceChip(
+                label = "$days ${pluralRu(days, "день", "дня", "дней")}",
+                selected = intervalDays == days,
+                onClick = { onSelect(days) },
+            )
+        }
         ChoiceChip(
-            label = intervalLabel(intervalDays),
-            selected = true,
+            label = if (isPreset) {
+                "Свой интервал"
+            } else {
+                "$intervalDays ${pluralRu(intervalDays, "день", "дня", "дней")}"
+            },
+            selected = !isPreset,
             onClick = onCustomClick,
             leadingIcon = Icons.Rounded.Edit,
-        )
-        Spacer(Modifier.width(10.dp))
-        Text(
-            text = "Нажмите, чтобы изменить",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -870,11 +871,6 @@ private fun NextWateringCard(
             }
         }
     }
-}
-
-private fun intervalLabel(days: Int): String = when (days) {
-    1 -> "Каждый день"
-    else -> "Каждые $days дн."
 }
 
 private fun buildPlant(

@@ -1,5 +1,6 @@
 package com.listok.app.ui.garden
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -96,6 +97,8 @@ fun PlantDetailScreen(
     onArchive: () -> Unit,
     onDelete: () -> Unit,
 ) {
+    BackHandler(onBack = onBack)
+
     var menuExpanded by remember { mutableStateOf(false) }
     var confirmArchive by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }

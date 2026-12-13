@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -306,6 +307,9 @@ private fun ListokContent(
         )
         return
     }
+
+    // Системный «назад» с вкладок «История» и «Настройки» возвращает в сад.
+    BackHandler(enabled = tabIndex != 0) { tabIndex = 0 }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,

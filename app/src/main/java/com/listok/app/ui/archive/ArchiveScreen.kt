@@ -1,5 +1,6 @@
 package com.listok.app.ui.archive
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -57,6 +58,8 @@ fun ArchiveScreen(
     onRestore: (PlantUi) -> Unit,
     onDelete: (PlantUi) -> Unit,
 ) {
+    BackHandler(onBack = onBack)
+
     var pendingDelete by remember { mutableStateOf<PlantUi?>(null) }
 
     Scaffold(
