@@ -1,0 +1,392 @@
+package com.listok.app
+
+import android.Manifest
+import android.content.Context
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.LocalFlorist
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.listok.app.data.PlantRepository
+import com.listok.app.ui.garden.AddPlantScreen
+import com.listok.app.ui.garden.GardenScreen
+import com.listok.app.ui.garden.PlantDetailScreen
+import com.listok.app.ui.garden.PlantUi
+import com.listok.app.notification.NotificationHelper
+import com.listok.app.ui.archive.ArchiveScreen
+import com.listok.app.ui.history.HistoryScreen
+import com.listok.app.ui.settings.SettingsScreen
+import com.listok.app.ui.theme.AccentOption
+import com.listok.app.ui.theme.ListokTheme
+import com.listok.app.ui.theme.accentOption
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        NotificationHelper.ensureChannel(this)
+        setContent {
+            ListokApp()
+        }
+    }
+}
+
+private enum class Tab(val label: String, val icon: ImageVector) {
+    GARDEN("Сад", Icons.Rounded.LocalFlorist),
+    HISTORY("История", Icons.Rounded.History),
+    SETTINGS("Настройки", Icons.Rounded.Settings),
+}
+
+@Composable
+private fun ListokApp() {
+    val context = LocalContext.current
+    val settingsPrefs = remember {
+        context.getSharedPreferences("listok_settings", Context.MODE_PRIVATE)
+    }
+    var accentKey by rememberSaveable {
+        mutableStateOf(settingsPrefs.getString(KEY_ACCENT, "lime") ?: "lime")
+    }
+    val accent = remember(accentKey) { accentOption(accentKey) }
+
+    ListokTheme(accent = accent) {
+        ListokContent(
+            accent = accent,
+            onAccentSelect = { option ->
+                accentKey = option.key
+                settingsPrefs.edit().putString(KEY_ACCENT, option.key).apply()
+            },
+        )
+    }
+}
+
+@Composable
+private fun ListokContent(
+    accent: AccentOption,
+    onAccentSelect: (AccentOption) -> Unit,
+) {
+    var tabIndex by rememberSaveable { mutableIntStateOf(0) }
+    var showAddPlant by rememberSaveable { mutableStateOf(false) }
+    var editingPlantId by rememberSaveable { mutableStateOf<String?>(null) }
+    var detailPlantId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showArchive by rememberSaveable { mutableStateOf(false) }
+    val tabs = remember { listOf(Tab.GARDEN, Tab.HISTORY, Tab.SETTINGS) }
+    val currentTab = tabs[tabIndex]
+    val snackbarHostState = remember { SnackbarHostState() }
+    val scope = rememberCoroutineScope()
+
+    val context = LocalContext.current
+    val repository = remember { PlantRepository(context) }
+    val plants by repository.plants.collectAsState(initial = emptyList())
+    val history by repository.history.collectAsState(initial = emptyList())
+    val archivedPlants by repository.archivedPlants.collectAsState(initial = emptyList())
+
+    val notificationPrefs = remember {
+        context.getSharedPreferences("listok_notifications", Context.MODE_PRIVATE)
+    }
+    val tabStateHolder = rememberSaveableStateHolder()
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { stream ->
+                    repository.writeBackup(stream)
+                } ?: error("Не удалось открыть файл для записи")
+            }
+            snackbarHostState.showSnackbar(
+                message = result.fold(
+                    onSuccess = { count -> "Копия сохранена: растений — $count" },
+                    onFailure = { "Не удалось сохранить копию" },
+                ),
+                duration = SnackbarDuration.Short,
+            )
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val result = runCatching {
+                context.contentResolver.openInputStream(uri)?.use { stream ->
+                    repository.restoreBackup(stream)
+                } ?: error("Не удалось открыть файл")
+            }
+            snackbarHostState.showSnackbar(
+                message = result.fold(
+                    onSuccess = { count -> "Восстановлено растений: $count" },
+                    onFailure = { "Не удалось восстановить копию" },
+                ),
+                duration = SnackbarDuration.Long,
+            )
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        repository.rescheduleAllReminders()
+
+        val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+
+        if (needsPermission && !notificationPrefs.getBoolean("asked", false)) {
+            notificationPrefs.edit().putBoolean("asked", true).apply()
+            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    val editingPlant = editingPlantId?.let { id -> plants.firstOrNull { it.id == id } }
+
+    if (showAddPlant || editingPlant != null) {
+        AddPlantScreen(
+            plant = editingPlant,
+            onBack = {
+                showAddPlant = false
+                editingPlantId = null
+            },
+            onSave = { plant ->
+                val isNew = showAddPlant
+                showAddPlant = false
+                editingPlantId = null
+                scope.launch {
+                    if (isNew) {
+                        repository.addPlant(plant)
+                    } else {
+                        repository.updatePlant(plant)
+                    }
+                    snackbarHostState.showSnackbar(
+                        message = if (isNew) {
+                            "«${plant.name}» добавлено"
+                        } else {
+                            "«${plant.name}» сохранено"
+                        },
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+        )
+        return
+    }
+
+    val waterPlant: (PlantUi) -> Unit = { plant ->
+        scope.launch {
+            repository.water(plant.id)
+        }
+    }
+
+    val undoWaterPlant: (PlantUi) -> Unit = { plant ->
+        scope.launch {
+            repository.undoLastWatering(plant.id)
+        }
+    }
+
+    if (showArchive) {
+        ArchiveScreen(
+            plants = archivedPlants,
+            onBack = { showArchive = false },
+            onRestore = { plant ->
+                scope.launch {
+                    repository.restorePlant(plant.id)
+                    snackbarHostState.showSnackbar(
+                        message = "«${plant.name}» вернулось в сад",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+            onDelete = { plant ->
+                scope.launch {
+                    repository.deletePlant(plant.id)
+                    snackbarHostState.showSnackbar(
+                        message = "«${plant.name}» удалено",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+        )
+        return
+    }
+
+    val detailPlant = detailPlantId?.let { id -> plants.firstOrNull { it.id == id } }
+
+    if (detailPlant != null) {
+        val detailHistory by remember(detailPlant.id) {
+            repository.historyForPlant(detailPlant.id)
+        }.collectAsState(initial = emptyList())
+        var canUndoWater by remember(detailPlant.id) { mutableStateOf(false) }
+
+        LaunchedEffect(detailPlant.id, detailPlant.lastWatered, detailHistory.size) {
+            canUndoWater = repository.canUndoWatering(detailPlant.id)
+        }
+
+        PlantDetailScreen(
+            plant = detailPlant,
+            history = detailHistory,
+            snackbarHostState = snackbarHostState,
+            canUndoWater = canUndoWater,
+            onBack = { detailPlantId = null },
+            onEdit = { editingPlantId = detailPlant.id },
+            onWater = { waterPlant(detailPlant) },
+            onUndoWater = { undoWaterPlant(detailPlant) },
+            onArchive = {
+                scope.launch {
+                    repository.archivePlant(detailPlant.id)
+                    detailPlantId = null
+                    snackbarHostState.showSnackbar(
+                        message = "«${detailPlant.name}» в архиве",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+            onDelete = {
+                scope.launch {
+                    repository.deletePlant(detailPlant.id)
+                    detailPlantId = null
+                    snackbarHostState.showSnackbar(
+                        message = "«${detailPlant.name}» удалено",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+        )
+        return
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { data ->
+                Snackbar(
+                    snackbarData = data,
+                    shape = MaterialTheme.shapes.medium,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                    actionContentColor = MaterialTheme.colorScheme.primary,
+                )
+            }
+        },
+        bottomBar = {
+            Column {
+                HorizontalDivider(
+                    color = MaterialTheme.colorScheme.outline,
+                    thickness = 0.5.dp,
+                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    tonalElevation = 0.dp,
+                ) {
+                    tabs.forEachIndexed { index, tab ->
+                        NavigationBarItem(
+                            selected = index == tabIndex,
+                            onClick = { tabIndex = index },
+                            icon = {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                )
+                            },
+                            label = { Text(tab.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primary,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
+                }
+            }
+        },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding),
+        ) {
+            // Сохраняем состояние вкладок: вид списка, сортировку, фильтр и прокрутку.
+            tabStateHolder.SaveableStateProvider(currentTab.name) {
+                when (currentTab) {
+                    Tab.GARDEN -> GardenScreen(
+                        plants = plants,
+                        snackbarHostState = snackbarHostState,
+                        onAddPlant = { showAddPlant = true },
+                        onOpenPlant = { detailPlantId = it.id },
+                        onWater = waterPlant,
+                        onUndoWater = undoWaterPlant,
+                    )
+
+                    Tab.HISTORY -> HistoryScreen(entries = history)
+
+                    Tab.SETTINGS -> SettingsScreen(
+                        accent = accent,
+                        onAccentSelect = onAccentSelect,
+                        archivedCount = archivedPlants.size,
+                        onOpenArchive = { showArchive = true },
+                        onExportBackup = {
+                            exportBackupLauncher.launch("listok-backup-${LocalDate.now()}.zip")
+                        },
+                        onImportBackup = { importBackupLauncher.launch(arrayOf("*/*")) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private const val KEY_ACCENT = "accent"
