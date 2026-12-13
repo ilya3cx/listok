@@ -67,12 +67,25 @@ source android-env.sh
 
 1. Поднять `versionCode` и `versionName` в `app/build.gradle.kts`.
 2. Собрать `assembleRelease`.
-3. Проверить, что APK подписан и открывается на эмуляторе.
-4. Выложить APK в GitHub Releases с тегом `v<versionName>` и списком изменений.
+3. Скопировать APK в `dist/` под именем версии:
+   `cp app/build/outputs/apk/release/app-release.apk dist/listok-<версия>.apk`
+4. Добавить описание в `release-notes/<версия>.md` (не обязательно).
+5. Закоммитить APK (он в `.gitignore`, поэтому с `-f`) и поставить тег:
 
-APK в git не хранится (`.gitignore`), он прикрепляется к релизу. На телефоне
-удобно обновляться через Obtainium: он следит за GitHub Releases и ставит
-новые версии поверх старых.
+   ```bash
+   git add -f dist/listok-<версия>.apk release-notes/<версия>.md
+   git commit -m "<версия>: что изменилось"
+   git tag v<версия>
+   git push && git push --tags
+   ```
+
+После пуша тега GitHub Actions сам создаст Release, прикрепит APK и
+опубликует его — вручную ничего делать не нужно. Релиз появится на
+https://github.com/ilya3cx/listok/releases
+
+APK в git не хранится (`.gitignore`), но файл релиза коммитится принудительно,
+чтобы workflow мог его прикрепить. На телефоне удобно обновляться через
+Obtainium: он следит за GitHub Releases и ставит новые версии поверх старых.
 
 ### Смена подписи
 
@@ -101,8 +114,14 @@ git remote add origin git@github.com:ilya3cx/listok.git
 git push -u origin main
 ```
 
-Новый релиз: https://github.com/ilya3cx/listok/releases/new — тег `v1.0.1`,
-файл `dist/listok-1.0.1.apk`. APK и `keystore` в git не хранятся.
+Новый релиз публикуется автоматически после пуша тега:
+
+```bash
+git tag v1.0.1
+git push --tags
+```
+
+GitHub Actions создаст Release и прикрепит `dist/listok-1.0.1.apk`.
 
 ## Возможности (сейчас)
 
