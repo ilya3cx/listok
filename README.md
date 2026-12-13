@@ -90,6 +90,20 @@ ZIP-файл содержит `backup.json` (растения, история, �
 перед этим приложение показывает предупреждение. Копию можно хранить
 в облаке или перенести на другой телефон.
 
+## Git и GitHub
+
+Репозиторий: https://github.com/ilya3cx/listok
+
+Первый пуш:
+
+```bash
+git remote add origin git@github.com:ilya3cx/listok.git
+git push -u origin main
+```
+
+Новый релиз: https://github.com/ilya3cx/listok/releases/new — тег `v1.0.0`,
+файл `dist/listok-1.0.0.apk`. APK и `keystore` в git не хранятся.
+
 ## Возможности (сейчас)
 
 - Три вида списка растений: плитка, крупный список, компактный список (переключатель справа от «Растения»).
