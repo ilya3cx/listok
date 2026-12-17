@@ -114,6 +114,12 @@ fun PlantDetailScreen(
     var confirmDelete by remember { mutableStateOf(false) }
 
     val state = plant.wateringState()
+    // У проданного растения поливы из истории не показываем — оно уже не в саду.
+    val visibleHistory = if (plant.sold) {
+        history.filterNot { it.type == HistoryType.WATERED }
+    } else {
+        history
+    }
     val ruLocale = remember { Locale.forLanguageTag("ru") }
     val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM", ruLocale) }
     val saleDateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", ruLocale) }
@@ -253,10 +259,10 @@ fun PlantDetailScreen(
                 )
             }
 
-            if (history.isEmpty()) {
+            if (visibleHistory.isEmpty()) {
                 item { EmptyHistory() }
             } else {
-                items(history, key = { it.id }) { entry ->
+                items(visibleHistory, key = { it.id }) { entry ->
                     HistoryItem(
                         entry = entry,
                         dateFormatter = dateFormatter,
