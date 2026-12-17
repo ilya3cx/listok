@@ -21,7 +21,7 @@ class ReminderScheduler(private val context: Context) {
 
     fun schedule(plant: PlantEntity) {
         cancel(plant.id)
-        if (!plant.remindersEnabled || plant.archived) return
+        if (!plant.remindersEnabled || plant.archived || plant.sold) return
 
         val trigger = ZonedDateTime.of(
             LocalDate.ofEpochDay(plant.nextWateringEpochDay),
@@ -66,8 +66,8 @@ class ReminderScheduler(private val context: Context) {
         )
     }
 
-    private companion object {
-        const val OVERDUE_DELAY_MS = 60_000L
+    companion object {
+        private const val OVERDUE_DELAY_MS = 60_000L
         const val SNOOZE_DELAY_MS = 60L * 60L * 1000L
     }
 }

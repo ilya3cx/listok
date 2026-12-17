@@ -119,7 +119,7 @@ class PlantRepository(context: Context) {
         )
         plantDao.upsert(entity)
         scheduler.schedule(entity)
-        NotificationHelper.cancel(appContext, plant.id)
+        NotificationHelper.refresh(appContext)
     }
 
     /** Убирает растение из сада, не удаляя историю и фотографию. */
@@ -147,7 +147,7 @@ class PlantRepository(context: Context) {
         }
         if (archived) {
             scheduler.cancel(plantId)
-            NotificationHelper.cancel(appContext, plantId)
+            NotificationHelper.refresh(appContext)
         }
     }
 
@@ -177,7 +177,7 @@ class PlantRepository(context: Context) {
         }
         if (sold) {
             scheduler.cancel(plantId)
-            NotificationHelper.cancel(appContext, plantId)
+            NotificationHelper.refresh(appContext)
         }
     }
 
@@ -203,7 +203,10 @@ class PlantRepository(context: Context) {
             }
             updated
         }
-        restored?.let(scheduler::schedule)
+        if (restored != null) {
+            scheduler.schedule(restored)
+            NotificationHelper.refresh(appContext)
+        }
     }
 
     /** Полностью удаляет растение: события уходят каскадом, фото — с диска. */
@@ -211,7 +214,7 @@ class PlantRepository(context: Context) {
         val entity = plantDao.byId(plantId) ?: return
         plantDao.delete(plantId)
         scheduler.cancel(plantId)
-        NotificationHelper.cancel(appContext, plantId)
+        NotificationHelper.refresh(appContext)
 
         entity.photoPath?.let { path ->
             val file = File(path)
@@ -253,7 +256,7 @@ class PlantRepository(context: Context) {
 
         if (watered) {
             plantDao.byId(plantId)?.let(scheduler::schedule)
-            NotificationHelper.cancel(appContext, plantId)
+            NotificationHelper.refresh(appContext)
         }
         return watered
     }
@@ -285,7 +288,7 @@ class PlantRepository(context: Context) {
 
         if (undone) {
             plantDao.byId(plantId)?.let(scheduler::schedule)
-            NotificationHelper.cancel(appContext, plantId)
+            NotificationHelper.refresh(appContext)
         }
         return undone
     }
@@ -481,7 +484,7 @@ class PlantRepository(context: Context) {
 
             oldEntities.forEach { old ->
                 scheduler.cancel(old.id)
-                NotificationHelper.cancel(appContext, old.id)
+                NotificationHelper.cancelLegacy(appContext, old.id)
             }
 
             // Удаляем фотографии, которые не вошли в резервную копию.
@@ -491,6 +494,7 @@ class PlantRepository(context: Context) {
             }
 
             rescheduleAllReminders()
+            NotificationHelper.refresh(appContext)
             restoredPlants.size
         } catch (t: Throwable) {
             createdPhotos.forEach { runCatching { it.delete() } }

@@ -8,20 +8,27 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
-/** Действие «Полито» прямо из уведомления. */
+/** Действия «Полито» и «Полить все» прямо из уведомления. */
 class WaterActionReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
-        val plantId = intent.getStringExtra(NotificationHelper.EXTRA_PLANT_ID)
-            ?: intent.data?.lastPathSegment
-            ?: return
         val pending = goAsync()
         val appContext = context.applicationContext
+        val isWaterAll = intent.action == NotificationHelper.ACTION_WATER_ALL
+        val plantId = intent.getStringExtra(NotificationHelper.EXTRA_PLANT_ID)
+            ?: intent.data?.lastPathSegment
 
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                PlantRepository(appContext).water(plantId)
-                NotificationHelper.cancel(appContext, plantId)
+                val repository = PlantRepository(appContext)
+                if (isWaterAll) {
+                    NotificationHelper.duePlants(appContext).forEach { plant ->
+                        repository.water(plant.id)
+                    }
+                } else if (plantId != null) {
+                    repository.water(plantId)
+                }
+                NotificationHelper.refresh(appContext)
             } finally {
                 pending.finish()
             }
