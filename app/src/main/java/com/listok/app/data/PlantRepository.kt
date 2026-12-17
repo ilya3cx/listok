@@ -67,6 +67,11 @@ class PlantRepository(context: Context) {
         entities.map { it.toUi() }
     }
 
+    /** Растения, отправленные в продажу, со стоимостью. */
+    val soldPlants: Flow<List<PlantUi>> = plantDao.observeSold().map { entities ->
+        entities.map { it.toUi() }
+    }
+
     /** История одного растения для страницы растения. */
     fun historyForPlant(plantId: String): Flow<List<HistoryEntry>> =
         eventDao.observeForPlant(plantId).map { events -> events.map { it.toHistoryEntry() } }
@@ -120,15 +125,29 @@ class PlantRepository(context: Context) {
     /** Убирает растение из сада, не удаляя историю и фотографию. */
     suspend fun archivePlant(plantId: String) {
         val entity = plantDao.byId(plantId) ?: return
-        plantDao.upsert(entity.copy(archived = true))
+        plantDao.upsert(entity.copy(archived = true, sold = false, salePrice = null))
         scheduler.cancel(plantId)
         NotificationHelper.cancel(appContext, plantId)
     }
 
-    /** Возвращает растение из архива и снова ставит напоминания. */
+    /** Отправляет растение в продажу с указанной стоимостью и выключает напоминания. */
+    suspend fun sellPlant(plantId: String, price: String) {
+        val entity = plantDao.byId(plantId) ?: return
+        plantDao.upsert(
+            entity.copy(
+                sold = true,
+                archived = false,
+                salePrice = price.trim(),
+            ),
+        )
+        scheduler.cancel(plantId)
+        NotificationHelper.cancel(appContext, plantId)
+    }
+
+    /** Возвращает растение из архива или продажи и снова ставит напоминания. */
     suspend fun restorePlant(plantId: String) {
         val entity = plantDao.byId(plantId) ?: return
-        val restored = entity.copy(archived = false)
+        val restored = entity.copy(archived = false, sold = false, salePrice = null)
         plantDao.upsert(restored)
         scheduler.schedule(restored)
     }
@@ -258,6 +277,8 @@ class PlantRepository(context: Context) {
                             put("lastWateredEpochDay", plant.lastWateredEpochDay ?: JSONObject.NULL)
                             put("remindersEnabled", plant.remindersEnabled)
                             put("archived", plant.archived)
+                            put("sold", plant.sold)
+                            put("salePrice", plant.salePrice ?: JSONObject.NULL)
                             put("createdAt", plant.createdAt)
                         })
                     }
@@ -349,7 +370,10 @@ class PlantRepository(context: Context) {
                             nextWateringEpochDay = o.getLong("nextWateringEpochDay"),
                             lastWateredEpochDay = o.longOrNull("lastWateredEpochDay"),
                             remindersEnabled = o.optBoolean("remindersEnabled", true),
-                            archived = o.optBoolean("archived", false),
+                            archived = o.optBoolean("archived", false) &&
+                                !o.optBoolean("sold", false),
+                            sold = o.optBoolean("sold", false),
+                            salePrice = o.stringOrNull("salePrice"),
                             createdAt = o.getLong("createdAt"),
                         ),
                     )
@@ -440,6 +464,9 @@ class PlantRepository(context: Context) {
         nextWatering = LocalDate.ofEpochDay(nextWateringEpochDay),
         lastWatered = lastWateredEpochDay?.let(LocalDate::ofEpochDay),
         remindersEnabled = remindersEnabled,
+        archived = archived,
+        sold = sold,
+        salePrice = salePrice,
     )
 
     private fun PlantUi.toEntity(photoPath: String?, createdAt: Long): PlantEntity =
@@ -457,6 +484,8 @@ class PlantRepository(context: Context) {
             lastWateredEpochDay = lastWatered?.toEpochDay(),
             remindersEnabled = remindersEnabled,
             archived = false,
+            sold = false,
+            salePrice = null,
             createdAt = createdAt,
         )
 
@@ -484,7 +513,7 @@ class PlantRepository(context: Context) {
 
     private companion object {
         const val BACKUP_FORMAT = "listok-backup"
-        const val BACKUP_VERSION = 1
+        const val BACKUP_VERSION = 2
         const val BACKUP_JSON = "backup.json"
 
         val gradients = listOf(

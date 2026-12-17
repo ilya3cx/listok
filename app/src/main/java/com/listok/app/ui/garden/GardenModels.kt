@@ -61,6 +61,12 @@ data class PlantUi(
     /** Когда растение полили в последний раз (null — неизвестно). */
     val lastWatered: LocalDate?,
     val remindersEnabled: Boolean = true,
+    /** Растение находится в архиве. */
+    val archived: Boolean = false,
+    /** Растение отправлено в продажу. */
+    val sold: Boolean = false,
+    /** Стоимость, указанная при отправке в продажу. */
+    val salePrice: String? = null,
 )
 
 /** Вычисленное состояние карточки на конкретный день. */
@@ -104,4 +110,12 @@ enum class GardenFilter(val title: String) {
     ALL("Все"),
     DUE("Пора полить"),
     SOON("Скоро"),
+}
+
+/** Показывает стоимость в рублях, если валюта не указана явно. */
+fun formatSalePrice(price: String?): String? {
+    val trimmed = price?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    val hasCurrency = trimmed.any { it == '₽' || it == '$' || it == '€' || it.isLetter() }
+    return if (hasCurrency) trimmed else "$trimmed ₽"
 }

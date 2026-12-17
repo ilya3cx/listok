@@ -8,14 +8,17 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface PlantDao {
-    @Query("SELECT * FROM plants WHERE archived = 0 ORDER BY createdAt ASC")
+    @Query("SELECT * FROM plants WHERE archived = 0 AND sold = 0 ORDER BY createdAt ASC")
     fun observePlants(): Flow<List<PlantEntity>>
 
-    @Query("SELECT * FROM plants WHERE archived = 0 ORDER BY createdAt ASC")
+    @Query("SELECT * FROM plants WHERE archived = 0 AND sold = 0 ORDER BY createdAt ASC")
     suspend fun allActive(): List<PlantEntity>
 
-    @Query("SELECT * FROM plants WHERE archived = 1 ORDER BY createdAt ASC")
+    @Query("SELECT * FROM plants WHERE archived = 1 AND sold = 0 ORDER BY createdAt ASC")
     fun observeArchived(): Flow<List<PlantEntity>>
+
+    @Query("SELECT * FROM plants WHERE sold = 1 ORDER BY createdAt ASC")
+    fun observeSold(): Flow<List<PlantEntity>>
 
     @Query("SELECT * FROM plants ORDER BY createdAt ASC")
     suspend fun all(): List<PlantEntity>

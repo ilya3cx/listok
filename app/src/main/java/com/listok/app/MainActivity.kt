@@ -62,6 +62,7 @@ import com.listok.app.ui.garden.PlantUi
 import com.listok.app.notification.NotificationHelper
 import com.listok.app.ui.archive.ArchiveScreen
 import com.listok.app.ui.history.HistoryScreen
+import com.listok.app.ui.sales.SalesScreen
 import com.listok.app.ui.settings.SettingsScreen
 import com.listok.app.ui.theme.AccentOption
 import com.listok.app.ui.theme.ListokTheme
@@ -118,6 +119,8 @@ private fun ListokContent(
     var editingPlantId by rememberSaveable { mutableStateOf<String?>(null) }
     var detailPlantId by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
+    var showSales by rememberSaveable { mutableStateOf(false) }
+    var previewPlantId by rememberSaveable { mutableStateOf<String?>(null) }
     val tabs = remember { listOf(Tab.GARDEN, Tab.HISTORY, Tab.SETTINGS) }
     val currentTab = tabs[tabIndex]
     val snackbarHostState = remember { SnackbarHostState() }
@@ -128,6 +131,7 @@ private fun ListokContent(
     val plants by repository.plants.collectAsState(initial = emptyList())
     val history by repository.history.collectAsState(initial = emptyList())
     val archivedPlants by repository.archivedPlants.collectAsState(initial = emptyList())
+    val soldPlants by repository.soldPlants.collectAsState(initial = emptyList())
 
     val notificationPrefs = remember {
         context.getSharedPreferences("listok_notifications", Context.MODE_PRIVATE)
@@ -237,10 +241,64 @@ private fun ListokContent(
         }
     }
 
+    val previewPlant = previewPlantId?.let { id ->
+        archivedPlants.firstOrNull { it.id == id } ?: soldPlants.firstOrNull { it.id == id }
+    }
+
+    if ((showArchive || showSales) && previewPlant != null) {
+        val previewHistory by remember(previewPlant.id) {
+            repository.historyForPlant(previewPlant.id)
+        }.collectAsState(initial = emptyList())
+
+        PlantDetailScreen(
+            plant = previewPlant,
+            history = previewHistory,
+            snackbarHostState = snackbarHostState,
+            canUndoWater = false,
+            onBack = { previewPlantId = null },
+            readOnly = true,
+        )
+        return
+    }
+
     if (showArchive) {
         ArchiveScreen(
             plants = archivedPlants,
-            onBack = { showArchive = false },
+            onBack = {
+                previewPlantId = null
+                showArchive = false
+            },
+            onOpenPlant = { previewPlantId = it.id },
+            onRestore = { plant ->
+                scope.launch {
+                    repository.restorePlant(plant.id)
+                    snackbarHostState.showSnackbar(
+                        message = "«${plant.name}» вернулось в сад",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+            onDelete = { plant ->
+                scope.launch {
+                    repository.deletePlant(plant.id)
+                    snackbarHostState.showSnackbar(
+                        message = "«${plant.name}» удалено",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+        )
+        return
+    }
+
+    if (showSales) {
+        SalesScreen(
+            plants = soldPlants,
+            onBack = {
+                previewPlantId = null
+                showSales = false
+            },
+            onOpenPlant = { previewPlantId = it.id },
             onRestore = { plant ->
                 scope.launch {
                     repository.restorePlant(plant.id)
@@ -290,6 +348,16 @@ private fun ListokContent(
                     detailPlantId = null
                     snackbarHostState.showSnackbar(
                         message = "«${detailPlant.name}» в архиве",
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+            onSell = { price ->
+                scope.launch {
+                    repository.sellPlant(detailPlant.id, price)
+                    detailPlantId = null
+                    snackbarHostState.showSnackbar(
+                        message = "«${detailPlant.name}» в продаже",
                         duration = SnackbarDuration.Short,
                     )
                 }
@@ -382,6 +450,8 @@ private fun ListokContent(
                         onAccentSelect = onAccentSelect,
                         archivedCount = archivedPlants.size,
                         onOpenArchive = { showArchive = true },
+                        soldCount = soldPlants.size,
+                        onOpenSales = { showSales = true },
                         onExportBackup = {
                             exportBackupLauncher.launch("listok-backup-${LocalDate.now()}.zip")
                         },

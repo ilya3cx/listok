@@ -21,6 +21,10 @@ data class PlantEntity(
     val lastWateredEpochDay: Long?,
     val remindersEnabled: Boolean,
     val archived: Boolean = false,
+    /** Растение отправлено в продажу; хранится отдельно от архива. */
+    val sold: Boolean = false,
+    /** Стоимость, указанная при отправке в продажу. */
+    val salePrice: String? = null,
     val createdAt: Long,
 )
 

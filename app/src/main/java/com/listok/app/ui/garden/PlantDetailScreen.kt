@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Archive
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -47,6 +49,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -67,6 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -91,16 +95,20 @@ fun PlantDetailScreen(
     snackbarHostState: SnackbarHostState,
     canUndoWater: Boolean,
     onBack: () -> Unit,
-    onEdit: () -> Unit,
-    onWater: () -> Unit,
-    onUndoWater: () -> Unit,
-    onArchive: () -> Unit,
-    onDelete: () -> Unit,
+    onEdit: () -> Unit = {},
+    onWater: () -> Unit = {},
+    onUndoWater: () -> Unit = {},
+    onArchive: () -> Unit = {},
+    onSell: (String) -> Unit = {},
+    onDelete: () -> Unit = {},
+    readOnly: Boolean = false,
 ) {
     BackHandler(onBack = onBack)
 
     var menuExpanded by remember { mutableStateOf(false) }
     var confirmArchive by remember { mutableStateOf(false) }
+    var confirmSell by remember { mutableStateOf(false) }
+    var salePriceInput by remember { mutableStateOf("") }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val state = plant.wateringState()
@@ -125,7 +133,7 @@ fun PlantDetailScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = "Растение",
+                        text = if (readOnly) "Просмотр" else "Растение",
                         style = MaterialTheme.typography.titleLarge,
                     )
                 },
@@ -139,45 +147,58 @@ fun PlantDetailScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = onEdit) {
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Редактировать",
-                            tint = MaterialTheme.colorScheme.onBackground,
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
+                    if (!readOnly) {
+                        IconButton(onClick = onEdit) {
                             Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Ещё",
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Редактировать",
                                 tint = MaterialTheme.colorScheme.onBackground,
                             )
                         }
-                        DropdownMenu(
-                            expanded = menuExpanded,
-                            onDismissRequest = { menuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text("В архив") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.Archive, contentDescription = null)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    confirmArchive = true
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text("Удалить растение") },
-                                leadingIcon = {
-                                    Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
-                                },
-                                onClick = {
-                                    menuExpanded = false
-                                    confirmDelete = true
-                                },
-                            )
+                        Box {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Ещё",
+                                    tint = MaterialTheme.colorScheme.onBackground,
+                                )
+                            }
+                            DropdownMenu(
+                                expanded = menuExpanded,
+                                onDismissRequest = { menuExpanded = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("В продажу") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Sell, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        salePriceInput = ""
+                                        confirmSell = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("В архив") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.Archive, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        confirmArchive = true
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Удалить растение") },
+                                    leadingIcon = {
+                                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        confirmDelete = true
+                                    },
+                                )
+                            }
                         }
                     }
                 },
@@ -204,13 +225,15 @@ fun PlantDetailScreen(
                     dateFormatter = dateFormatter,
                 )
             }
-            item {
-                WaterButton(
-                    watered = state.wateredToday,
-                    canUndo = canUndoWater,
-                    onWater = onWater,
-                    onUndoWater = onUndoWater,
-                )
+            if (!readOnly) {
+                item {
+                    WaterButton(
+                        watered = state.wateredToday,
+                        canUndo = canUndoWater,
+                        onWater = onWater,
+                        onUndoWater = onUndoWater,
+                    )
+                }
             }
 
             item {
@@ -257,6 +280,45 @@ fun PlantDetailScreen(
             },
             dismissButton = {
                 TextButton(onClick = { confirmArchive = false }) { Text("Отмена") }
+            },
+        )
+    }
+
+    if (confirmSell) {
+        AlertDialog(
+            onDismissRequest = { confirmSell = false },
+            title = { Text("Выставить на продажу?") },
+            text = {
+                Column {
+                    Text(
+                        "«${plant.name}» исчезнет из сада, напоминания отключатся. " +
+                            "История сохранится, растение можно вернуть из «Настройки → Продажи».",
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedTextField(
+                        value = salePriceInput,
+                        onValueChange = { if (it.length <= 40) salePriceInput = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Стоимость") },
+                        placeholder = { Text("Например, 1500") },
+                        suffix = { Text("₽") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(16.dp),
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = salePriceInput.isNotBlank(),
+                    onClick = {
+                        confirmSell = false
+                        onSell(salePriceInput.trim())
+                    },
+                ) { Text("В продажу") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSell = false }) { Text("Отмена") }
             },
         )
     }
@@ -361,6 +423,26 @@ private fun PlantHeader(plant: PlantUi) {
                 )
             }
         }
+        if (plant.sold) {
+            val price = formatSalePrice(plant.salePrice)
+            if (price != null) {
+                Spacer(Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Rounded.Sell,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = "Стоимость: $price",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -370,10 +452,16 @@ private fun WateringCard(
     state: WateringState,
     dateFormatter: DateTimeFormatter,
 ) {
-    val statusColor = when (state.status) {
-        WateringStatus.OVERDUE -> MaterialTheme.colorScheme.tertiary
-        WateringStatus.TODAY -> MaterialTheme.colorScheme.primary
-        WateringStatus.SOON, WateringStatus.LATER -> MaterialTheme.colorScheme.onSurfaceVariant
+    val statusColor = when {
+        plant.sold || plant.archived -> MaterialTheme.colorScheme.onSurfaceVariant
+        state.status == WateringStatus.OVERDUE -> MaterialTheme.colorScheme.tertiary
+        state.status == WateringStatus.TODAY -> MaterialTheme.colorScheme.primary
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val statusText = when {
+        plant.sold -> "В продаже"
+        plant.archived -> "В архиве"
+        else -> state.text
     }
     val timeText = String.format(Locale.ROOT, "%02d:%02d", plant.reminderHour, plant.reminderMinute)
 
@@ -393,7 +481,7 @@ private fun WateringCard(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = state.text,
+                    text = statusText,
                     style = MaterialTheme.typography.titleMedium,
                     color = statusColor,
                 )
@@ -421,7 +509,7 @@ private fun WateringCard(
                 value = plant.lastWatered?.format(dateFormatter) ?: "Не отмечен",
             )
 
-            if (!plant.remindersEnabled) {
+            if (!plant.remindersEnabled || plant.archived || plant.sold) {
                 Spacer(Modifier.height(14.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(

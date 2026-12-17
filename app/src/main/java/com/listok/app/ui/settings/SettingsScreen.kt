@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -60,6 +61,8 @@ fun SettingsScreen(
     onAccentSelect: (AccentOption) -> Unit,
     archivedCount: Int,
     onOpenArchive: () -> Unit,
+    soldCount: Int,
+    onOpenSales: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
     modifier: Modifier = Modifier,
@@ -152,49 +155,42 @@ fun SettingsScreen(
                 ),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             ) {
-                Surface(
-                    onClick = onOpenArchive,
-                    color = androidx.compose.ui.graphics.Color.Transparent,
-                ) {
-                    Row(
-                        modifier = Modifier.padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Archive,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(Modifier.size(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Архив растений",
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
+                Column {
+                    GardenSectionRow(
+                        icon = Icons.Rounded.Archive,
+                        title = "Архив растений",
+                        subtitle = if (archivedCount == 0) {
+                            "Пусто"
+                        } else {
+                            "$archivedCount " + pluralRu(
+                                archivedCount,
+                                "растение",
+                                "растения",
+                                "растений",
                             )
-                            Text(
-                                text = if (archivedCount == 0) {
-                                    "Пусто"
-                                } else {
-                                    "$archivedCount " + pluralRu(
-                                        archivedCount,
-                                        "растение",
-                                        "растения",
-                                        "растений",
-                                    )
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        },
+                        onClick = onOpenArchive,
+                    )
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outline,
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 46.dp),
+                    )
+                    GardenSectionRow(
+                        icon = Icons.Rounded.Sell,
+                        title = "Продажи",
+                        subtitle = if (soldCount == 0) {
+                            "Пусто"
+                        } else {
+                            "$soldCount " + pluralRu(
+                                soldCount,
+                                "растение",
+                                "растения",
+                                "растений",
                             )
-                        }
-                        Icon(
-                            imageVector = Icons.Rounded.ChevronRight,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
+                        },
+                        onClick = onOpenSales,
+                    )
                 }
             }
             Spacer(Modifier.height(20.dp))
@@ -320,6 +316,51 @@ fun SettingsScreen(
             },
             containerColor = MaterialTheme.colorScheme.surface,
         )
+    }
+}
+
+@Composable
+private fun GardenSectionRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = androidx.compose.ui.graphics.Color.Transparent,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.size(10.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

@@ -9,7 +9,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 
 @Database(
     entities = [PlantEntity::class, WateringEventEntity::class],
-    version = 2,
+    version = 3,
     exportSchema = false,
 )
 abstract class ListokDatabase : RoomDatabase() {
@@ -27,6 +27,13 @@ abstract class ListokDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE plants ADD COLUMN sold INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE plants ADD COLUMN salePrice TEXT")
+            }
+        }
+
         fun get(context: Context): ListokDatabase =
             instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -34,7 +41,7 @@ abstract class ListokDatabase : RoomDatabase() {
                     ListokDatabase::class.java,
                     "listok.db",
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }
