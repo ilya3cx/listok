@@ -25,6 +25,8 @@ data class PlantEntity(
     val sold: Boolean = false,
     /** Стоимость, указанная при отправке в продажу. */
     val salePrice: String? = null,
+    /** Когда растение отправили в продажу (epoch millis). */
+    val soldAt: Long? = null,
     val createdAt: Long,
 )
 
@@ -57,6 +59,9 @@ object EventType {
     const val ADDED = "added"
     const val NOTE = "note"
     const val SCHEDULE = "schedule"
+    const val ARCHIVED = "archived"
+    const val SOLD = "sold"
+    const val RESTORED = "restored"
 }
 
 /** Строка истории вместе с именем растения (LEFT JOIN на plants). */

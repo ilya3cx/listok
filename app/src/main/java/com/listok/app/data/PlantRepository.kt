@@ -27,7 +27,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Тип события истории. */
-enum class HistoryType { WATERED, ADDED, NOTE, SCHEDULE, UNKNOWN }
+enum class HistoryType { WATERED, ADDED, NOTE, SCHEDULE, ARCHIVED, SOLD, RESTORED, UNKNOWN }
 
 data class HistoryEntry(
     val id: Long,
@@ -124,32 +124,86 @@ class PlantRepository(context: Context) {
 
     /** Убирает растение из сада, не удаляя историю и фотографию. */
     suspend fun archivePlant(plantId: String) {
-        val entity = plantDao.byId(plantId) ?: return
-        plantDao.upsert(entity.copy(archived = true, sold = false, salePrice = null))
-        scheduler.cancel(plantId)
-        NotificationHelper.cancel(appContext, plantId)
+        val archived = db.withTransaction {
+            val entity = plantDao.byId(plantId) ?: return@withTransaction false
+            if (entity.archived && !entity.sold) return@withTransaction false
+            val now = System.currentTimeMillis()
+            plantDao.upsert(
+                entity.copy(
+                    archived = true,
+                    sold = false,
+                    salePrice = null,
+                    soldAt = null,
+                ),
+            )
+            eventDao.insert(
+                WateringEventEntity(
+                    plantId = plantId,
+                    type = EventType.ARCHIVED,
+                    timestamp = now,
+                ),
+            )
+            true
+        }
+        if (archived) {
+            scheduler.cancel(plantId)
+            NotificationHelper.cancel(appContext, plantId)
+        }
     }
 
     /** Отправляет растение в продажу с указанной стоимостью и выключает напоминания. */
     suspend fun sellPlant(plantId: String, price: String) {
-        val entity = plantDao.byId(plantId) ?: return
-        plantDao.upsert(
-            entity.copy(
-                sold = true,
-                archived = false,
-                salePrice = price.trim(),
-            ),
-        )
-        scheduler.cancel(plantId)
-        NotificationHelper.cancel(appContext, plantId)
+        val trimmedPrice = price.trim()
+        val sold = db.withTransaction {
+            val entity = plantDao.byId(plantId) ?: return@withTransaction false
+            val now = System.currentTimeMillis()
+            plantDao.upsert(
+                entity.copy(
+                    sold = true,
+                    archived = false,
+                    salePrice = trimmedPrice,
+                    soldAt = now,
+                ),
+            )
+            eventDao.insert(
+                WateringEventEntity(
+                    plantId = plantId,
+                    type = EventType.SOLD,
+                    timestamp = now,
+                    note = trimmedPrice,
+                ),
+            )
+            true
+        }
+        if (sold) {
+            scheduler.cancel(plantId)
+            NotificationHelper.cancel(appContext, plantId)
+        }
     }
 
     /** Возвращает растение из архива или продажи и снова ставит напоминания. */
     suspend fun restorePlant(plantId: String) {
-        val entity = plantDao.byId(plantId) ?: return
-        val restored = entity.copy(archived = false, sold = false, salePrice = null)
-        plantDao.upsert(restored)
-        scheduler.schedule(restored)
+        val restored = db.withTransaction {
+            val entity = plantDao.byId(plantId) ?: return@withTransaction null
+            val updated = entity.copy(
+                archived = false,
+                sold = false,
+                salePrice = null,
+                soldAt = null,
+            )
+            plantDao.upsert(updated)
+            if (entity.archived || entity.sold) {
+                eventDao.insert(
+                    WateringEventEntity(
+                        plantId = plantId,
+                        type = EventType.RESTORED,
+                        timestamp = System.currentTimeMillis(),
+                    ),
+                )
+            }
+            updated
+        }
+        restored?.let(scheduler::schedule)
     }
 
     /** Полностью удаляет растение: события уходят каскадом, фото — с диска. */
@@ -279,6 +333,7 @@ class PlantRepository(context: Context) {
                             put("archived", plant.archived)
                             put("sold", plant.sold)
                             put("salePrice", plant.salePrice ?: JSONObject.NULL)
+                            put("soldAt", plant.soldAt ?: JSONObject.NULL)
                             put("createdAt", plant.createdAt)
                         })
                     }
@@ -374,6 +429,7 @@ class PlantRepository(context: Context) {
                                 !o.optBoolean("sold", false),
                             sold = o.optBoolean("sold", false),
                             salePrice = o.stringOrNull("salePrice"),
+                            soldAt = o.longOrNull("soldAt"),
                             createdAt = o.getLong("createdAt"),
                         ),
                     )
@@ -467,6 +523,7 @@ class PlantRepository(context: Context) {
         archived = archived,
         sold = sold,
         salePrice = salePrice,
+        soldAt = soldAt,
     )
 
     private fun PlantUi.toEntity(photoPath: String?, createdAt: Long): PlantEntity =
@@ -486,6 +543,7 @@ class PlantRepository(context: Context) {
             archived = false,
             sold = false,
             salePrice = null,
+            soldAt = null,
             createdAt = createdAt,
         )
 
@@ -498,6 +556,9 @@ class PlantRepository(context: Context) {
             EventType.ADDED -> HistoryType.ADDED
             EventType.NOTE -> HistoryType.NOTE
             EventType.SCHEDULE -> HistoryType.SCHEDULE
+            EventType.ARCHIVED -> HistoryType.ARCHIVED
+            EventType.SOLD -> HistoryType.SOLD
+            EventType.RESTORED -> HistoryType.RESTORED
             else -> HistoryType.UNKNOWN
         },
         timestamp = timestamp,
@@ -513,7 +574,7 @@ class PlantRepository(context: Context) {
 
     private companion object {
         const val BACKUP_FORMAT = "listok-backup"
-        const val BACKUP_VERSION = 2
+        const val BACKUP_VERSION = 3
         const val BACKUP_JSON = "backup.json"
 
         val gradients = listOf(

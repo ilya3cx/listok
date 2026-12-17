@@ -67,6 +67,8 @@ data class PlantUi(
     val sold: Boolean = false,
     /** Стоимость, указанная при отправке в продажу. */
     val salePrice: String? = null,
+    /** Дата отправки в продажу (epoch millis). */
+    val soldAt: Long? = null,
 )
 
 /** Вычисленное состояние карточки на конкретный день. */

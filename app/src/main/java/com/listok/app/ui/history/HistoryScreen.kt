@@ -19,9 +19,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.EditNote
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +45,7 @@ import androidx.compose.ui.unit.sp
 import com.listok.app.data.HistoryEntry
 import com.listok.app.data.HistoryType
 import com.listok.app.ui.common.LocalPhoto
+import com.listok.app.ui.garden.formatSalePrice
 import com.listok.app.ui.garden.placeholderColorsFor
 import java.time.LocalDate
 import java.time.ZoneId
@@ -122,6 +126,13 @@ private fun HistoryRow(entry: HistoryEntry, timeText: String) {
         HistoryType.ADDED -> Triple(Icons.Rounded.Add, "Добавлено растение", false)
         HistoryType.NOTE -> Triple(Icons.Rounded.EditNote, entry.note ?: "Заметка", false)
         HistoryType.SCHEDULE -> Triple(Icons.Rounded.Schedule, "Изменён график", false)
+        HistoryType.ARCHIVED -> Triple(Icons.Rounded.Archive, "Убрано в архив", false)
+        HistoryType.SOLD -> Triple(
+            Icons.Rounded.Sell,
+            formatSalePrice(entry.note)?.let { "Продано за $it" } ?: "Продано",
+            true,
+        )
+        HistoryType.RESTORED -> Triple(Icons.Rounded.Restore, "Возвращено в сад", false)
         HistoryType.UNKNOWN -> Triple(Icons.Rounded.History, "Событие", false)
     }
 

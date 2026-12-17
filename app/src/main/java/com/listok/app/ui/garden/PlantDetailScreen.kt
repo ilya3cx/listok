@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.NotificationsOff
 import androidx.compose.material.icons.rounded.Place
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Restore
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Sell
 import androidx.compose.material.icons.rounded.WaterDrop
@@ -78,6 +79,7 @@ import com.listok.app.data.HistoryEntry
 import com.listok.app.data.HistoryType
 import com.listok.app.ui.common.LocalPhoto
 import com.listok.app.ui.common.pluralRu
+import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -114,6 +116,7 @@ fun PlantDetailScreen(
     val state = plant.wateringState()
     val ruLocale = remember { Locale.forLanguageTag("ru") }
     val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM", ruLocale) }
+    val saleDateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", ruLocale) }
     val timeFormatter = remember { DateTimeFormatter.ofPattern("HH:mm") }
 
     Scaffold(
@@ -218,12 +221,16 @@ fun PlantDetailScreen(
         ) {
             item { HeroPhoto(plant) }
             item { PlantHeader(plant) }
-            item {
-                WateringCard(
-                    plant = plant,
-                    state = state,
-                    dateFormatter = dateFormatter,
-                )
+            if (plant.sold) {
+                item { SoldCard(plant = plant, dateFormatter = saleDateFormatter) }
+            } else {
+                item {
+                    WateringCard(
+                        plant = plant,
+                        state = state,
+                        dateFormatter = dateFormatter,
+                    )
+                }
             }
             if (!readOnly) {
                 item {
@@ -423,24 +430,68 @@ private fun PlantHeader(plant: PlantUi) {
                 )
             }
         }
-        if (plant.sold) {
-            val price = formatSalePrice(plant.salePrice)
+    }
+}
+
+@Composable
+private fun SoldCard(
+    plant: PlantUi,
+    dateFormatter: DateTimeFormatter,
+) {
+    val price = formatSalePrice(plant.salePrice)
+    val soldDate = plant.soldAt?.let {
+        Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Column(modifier = Modifier.padding(18.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = "Продано",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            Spacer(Modifier.height(14.dp))
+
             if (price != null) {
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.Sell,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = "Стоимость: $price",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
+                DetailRow(
+                    icon = Icons.Rounded.Sell,
+                    label = "Стоимость",
+                    value = price,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+            DetailRow(
+                icon = Icons.Rounded.CalendarMonth,
+                label = "Дата продажи",
+                value = soldDate?.format(dateFormatter) ?: "Не указана",
+            )
+
+            if (!plant.note.isNullOrBlank()) {
+                Spacer(Modifier.height(14.dp))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = plant.note,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
     }
@@ -660,6 +711,11 @@ private fun HistoryItem(
         HistoryType.ADDED -> Icons.Rounded.Add to "Добавлено растение"
         HistoryType.NOTE -> Icons.Rounded.EditNote to (entry.note ?: "Заметка")
         HistoryType.SCHEDULE -> Icons.Rounded.Schedule to "Изменён график"
+        HistoryType.ARCHIVED -> Icons.Rounded.Archive to "Убрано в архив"
+        HistoryType.SOLD -> Icons.Rounded.Sell to (
+            formatSalePrice(entry.note)?.let { "Продано за $it" } ?: "Продано"
+        )
+        HistoryType.RESTORED -> Icons.Rounded.Restore to "Возвращено в сад"
         HistoryType.UNKNOWN -> Icons.Rounded.History to "Событие"
     }
     val moment = entry.moment.atZone(ZoneId.systemDefault()).toLocalDateTime()
