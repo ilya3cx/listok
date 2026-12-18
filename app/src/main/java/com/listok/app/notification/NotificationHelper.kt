@@ -19,9 +19,6 @@ import com.listok.app.data.PlantEntity
 import com.listok.app.ui.common.pluralRu
 import java.time.LocalDate
 import java.time.LocalDateTime
-import java.time.format.DateTimeFormatter
-import java.time.temporal.ChronoUnit
-import java.util.Locale
 
 /** Канал, тексты и действия системного напоминания о поливе. */
 object NotificationHelper {
@@ -125,32 +122,14 @@ object NotificationHelper {
     }
 
     private fun showSummary(context: Context, plants: List<PlantEntity>) {
-        val today = LocalDate.now()
-        val ruLocale = Locale.forLanguageTag("ru")
-        val dateFormatter = DateTimeFormatter.ofPattern("d MMMM", ruLocale)
-        val lines = plants.map { plant ->
-            val next = LocalDate.ofEpochDay(plant.nextWateringEpochDay)
-            val days = ChronoUnit.DAYS.between(today, next).toInt()
-            val timeText = String.format(
-                Locale.ROOT,
-                "%02d:%02d",
-                plant.reminderHour,
-                plant.reminderMinute,
-            )
-            when {
-                days < 0 -> "${plant.name} — просрочено на " +
-                    "${-days} ${pluralRu(-days, "день", "дня", "дней")}"
-
-                days == 0 -> "${plant.name} — сегодня, к $timeText"
-                else -> "${plant.name} — ${next.format(dateFormatter)}"
-            }
-        }
-        val allToday = plants.all { it.nextWateringEpochDay >= today.toEpochDay() }
-        val title = if (allToday) "Сегодня полить растения" else "Пора полить растения"
-        val contentText = if (plants.size == 1) {
-            lines.first()
-        } else {
-            plants.joinToString(", ") { it.name }
+        val today = LocalDate.now().toEpochDay()
+        val overdue = plants.count { it.nextWateringEpochDay < today }
+        val title = "Надо полить ${plants.size} " +
+            pluralRu(plants.size, "растение", "растения", "растений")
+        val contentText = when {
+            overdue == 0 -> "Пора полить сегодня"
+            overdue == plants.size -> "Все растения просрочены"
+            else -> "Просрочено: $overdue"
         }
 
         val contentIntent = PendingIntent.getActivity(
@@ -167,7 +146,7 @@ object NotificationHelper {
             .setContentTitle(title)
             .setContentText(contentText)
             .setStyle(
-                NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")),
+                NotificationCompat.BigTextStyle().bigText(contentText),
             )
             .setContentIntent(contentIntent)
             .setAutoCancel(true)

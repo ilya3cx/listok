@@ -120,6 +120,7 @@ private fun ListokContent(
     var detailPlantId by rememberSaveable { mutableStateOf<String?>(null) }
     var showArchive by rememberSaveable { mutableStateOf(false) }
     var showSales by rememberSaveable { mutableStateOf(false) }
+    var showAddSale by rememberSaveable { mutableStateOf(false) }
     var previewPlantId by rememberSaveable { mutableStateOf<String?>(null) }
     val tabs = remember { listOf(Tab.GARDEN, Tab.HISTORY, Tab.SETTINGS) }
     val currentTab = tabs[tabIndex]
@@ -183,6 +184,7 @@ private fun ListokContent(
 
     LaunchedEffect(Unit) {
         repository.rescheduleAllReminders()
+        NotificationHelper.refresh(context)
 
         val needsPermission = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(
@@ -221,6 +223,24 @@ private fun ListokContent(
                         } else {
                             "«${plant.name}» сохранено"
                         },
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            },
+        )
+        return
+    }
+
+    if (showAddSale) {
+        AddPlantScreen(
+            saleMode = true,
+            onBack = { showAddSale = false },
+            onSave = { plant ->
+                showAddSale = false
+                scope.launch {
+                    repository.addSoldPlant(plant)
+                    snackbarHostState.showSnackbar(
+                        message = "«${plant.name}» добавлено в продажи",
                         duration = SnackbarDuration.Short,
                     )
                 }
@@ -317,6 +337,7 @@ private fun ListokContent(
                     )
                 }
             },
+            onAddSale = { showAddSale = true },
         )
         return
     }
@@ -352,9 +373,9 @@ private fun ListokContent(
                     )
                 }
             },
-            onSell = { price ->
+            onSell = { price, soldAt ->
                 scope.launch {
-                    repository.sellPlant(detailPlant.id, price)
+                    repository.sellPlant(detailPlant.id, price, soldAt)
                     detailPlantId = null
                     snackbarHostState.showSnackbar(
                         message = "«${detailPlant.name}» в продаже",

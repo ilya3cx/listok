@@ -103,6 +103,8 @@ private val IntervalPresets = listOf(5, 6)
 @Composable
 fun AddPlantScreen(
     plant: PlantUi? = null,
+    /** Добавление сразу в продажи: без напоминаний, с ценой и датой продажи. */
+    saleMode: Boolean = false,
     onBack: () -> Unit,
     onSave: (PlantUi) -> Unit,
 ) {
@@ -115,6 +117,13 @@ fun AddPlantScreen(
     var species by rememberSaveable { mutableStateOf(plant?.species ?: "") }
     var note by rememberSaveable { mutableStateOf(plant?.note ?: "") }
     var photoPath by rememberSaveable { mutableStateOf(plant?.photoPath) }
+    var salePrice by rememberSaveable { mutableStateOf(plant?.salePrice ?: "") }
+    var saleDateEpochDay by rememberSaveable {
+        mutableLongStateOf(
+            plant?.soldAt?.let { saleDateFromTimestamp(it).toEpochDay() }
+                ?: LocalDate.now().toEpochDay(),
+        )
+    }
 
     var remindersEnabled by rememberSaveable {
         mutableStateOf(plant?.remindersEnabled ?: true)
@@ -141,6 +150,7 @@ fun AddPlantScreen(
     var intervalInput by remember { mutableStateOf(intervalDays.toString()) }
     var showTimePicker by remember { mutableStateOf(false) }
     var showDatePicker by remember { mutableStateOf(false) }
+    var showSaleDatePicker by remember { mutableStateOf(false) }
 
     var cameraFile by remember { mutableStateOf<File?>(null) }
 
@@ -186,6 +196,13 @@ fun AddPlantScreen(
     val timeText = String.format(Locale.ROOT, "%02d:%02d", timeHour, timeMinute)
     val ruLocale = Locale.forLanguageTag("ru")
     val dateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM", ruLocale) }
+    val saleDateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM yyyy", ruLocale) }
+    val saleDate = LocalDate.ofEpochDay(saleDateEpochDay)
+    val saleDateText = if (saleDate == LocalDate.now()) {
+        "Сегодня, ${saleDate.format(saleDateFormatter)}"
+    } else {
+        saleDate.format(saleDateFormatter)
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -193,7 +210,11 @@ fun AddPlantScreen(
             TopAppBar(
                 title = {
                     Text(
-                        text = if (plant == null) "Новое растение" else "Редактировать",
+                        text = when {
+                            saleMode -> "Новая продажа"
+                            plant == null -> "Новое растение"
+                            else -> "Редактировать"
+                        },
                         style = MaterialTheme.typography.titleLarge,
                     )
                 },
@@ -234,10 +255,20 @@ fun AddPlantScreen(
                                 minute = timeMinute,
                                 lastWatered = if (lastWateredMode == LastWateredMode.UNKNOWN) null else lastWatered,
                                 existing = plant,
-                            )
+                            ).let { built ->
+                                if (saleMode) {
+                                    built.copy(
+                                        sold = true,
+                                        salePrice = salePrice.trim().ifBlank { null },
+                                        soldAt = saleTimestampFor(saleDate),
+                                    )
+                                } else {
+                                    built
+                                }
+                            }
                             onSave(resolved)
                         },
-                        enabled = name.isNotBlank(),
+                        enabled = name.isNotBlank() && (!saleMode || salePrice.isNotBlank()),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -250,7 +281,11 @@ fun AddPlantScreen(
                         ),
                     ) {
                         Text(
-                            text = if (plant == null) "Добавить растение" else "Сохранить",
+                            text = when {
+                                saleMode -> "Добавить в продажи"
+                                plant == null -> "Добавить растение"
+                                else -> "Сохранить"
+                            },
                             style = MaterialTheme.typography.labelLarge,
                         )
                     }
@@ -318,82 +353,26 @@ fun AddPlantScreen(
                 )
             }
 
-            item {
-                Spacer(Modifier.height(2.dp))
-                ReminderSwitch(
-                    enabled = remindersEnabled,
-                    onEnabledChange = { remindersEnabled = it },
-                )
-            }
-
-            if (remindersEnabled) {
-                item { SectionLabel("КАК ЧАСТО ПОЛИВАТЬ") }
+            if (saleMode) {
+                item { SectionLabel("ПРОДАЖА") }
 
                 item {
-                    IntervalChips(
-                        intervalDays = intervalDays,
-                        onSelect = { intervalDays = it },
-                        onCustomClick = {
-                            intervalInput = intervalDays.toString()
-                            showIntervalDialog = true
-                        },
+                    OutlinedTextField(
+                        value = salePrice,
+                        onValueChange = { salePrice = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("Стоимость") },
+                        placeholder = { Text("Например, 1500") },
+                        suffix = { Text("₽") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        shape = RoundedCornerShape(16.dp),
                     )
                 }
 
-                item { SectionLabel("ВРЕМЯ НАПОМИНАНИЯ") }
-
-                item {
-                    TimeChips(
-                        hour = timeHour,
-                        minute = timeMinute,
-                        onSelect = { h, m ->
-                            timeHour = h
-                            timeMinute = m
-                        },
-                        onCustomClick = { showTimePicker = true },
-                    )
-                }
-
-                item { SectionLabel("ПОСЛЕДНИЙ ПОЛИВ") }
-
-                item {
-                    LastWateredChips(
-                        mode = lastWateredMode,
-                        onToday = {
-                            lastWateredMode = LastWateredMode.TODAY
-                            lastWateredEpochDay = LocalDate.now().toEpochDay()
-                        },
-                        onPickDate = { showDatePicker = true },
-                        onUnknown = {
-                            lastWateredMode = LastWateredMode.UNKNOWN
-                            lastWateredEpochDay = LocalDate.now().toEpochDay()
-                        },
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = when (lastWateredMode) {
-                            LastWateredMode.TODAY -> "Полито сегодня"
-                            LastWateredMode.DATE -> "Полито ${lastWatered.format(dateFormatter)}"
-                            LastWateredMode.UNKNOWN -> "Не помню — отсчёт начинается с сегодня"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                item {
-                    NextWateringCard(
-                        nextDate = nextWatering,
-                        timeText = timeText,
-                        daysUntil = daysUntil,
-                        dateFormatter = dateFormatter,
-                    )
-                }
-            } else {
                 item {
                     Surface(
+                        onClick = { showSaleDatePicker = true },
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.large,
                         color = MaterialTheme.colorScheme.surface,
@@ -402,12 +381,131 @@ fun AddPlantScreen(
                             MaterialTheme.colorScheme.outline,
                         ),
                     ) {
-                        Text(
-                            text = "Напоминания выключены — можно включить позже на странице растения.",
+                        Row(
                             modifier = Modifier.padding(16.dp),
-                            style = MaterialTheme.typography.bodyMedium,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Дата продажи",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = saleDateText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Изменить дату",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            } else {
+
+                item {
+                    Spacer(Modifier.height(2.dp))
+                    ReminderSwitch(
+                        enabled = remindersEnabled,
+                        onEnabledChange = { remindersEnabled = it },
+                    )
+                }
+
+                if (remindersEnabled) {
+                    item { SectionLabel("КАК ЧАСТО ПОЛИВАТЬ") }
+
+                    item {
+                        IntervalChips(
+                            intervalDays = intervalDays,
+                            onSelect = { intervalDays = it },
+                            onCustomClick = {
+                                intervalInput = intervalDays.toString()
+                                showIntervalDialog = true
+                            },
+                        )
+                    }
+
+                    item { SectionLabel("ВРЕМЯ НАПОМИНАНИЯ") }
+
+                    item {
+                        TimeChips(
+                            hour = timeHour,
+                            minute = timeMinute,
+                            onSelect = { h, m ->
+                                timeHour = h
+                                timeMinute = m
+                            },
+                            onCustomClick = { showTimePicker = true },
+                        )
+                    }
+
+                    item { SectionLabel("ПОСЛЕДНИЙ ПОЛИВ") }
+
+                    item {
+                        LastWateredChips(
+                            mode = lastWateredMode,
+                            onToday = {
+                                lastWateredMode = LastWateredMode.TODAY
+                                lastWateredEpochDay = LocalDate.now().toEpochDay()
+                            },
+                            onPickDate = { showDatePicker = true },
+                            onUnknown = {
+                                lastWateredMode = LastWateredMode.UNKNOWN
+                                lastWateredEpochDay = LocalDate.now().toEpochDay()
+                            },
+                        )
+
+                        Spacer(Modifier.height(8.dp))
+
+                        Text(
+                            text = when (lastWateredMode) {
+                                LastWateredMode.TODAY -> "Полито сегодня"
+                                LastWateredMode.DATE -> "Полито ${lastWatered.format(dateFormatter)}"
+                                LastWateredMode.UNKNOWN -> "Не помню — отсчёт начинается с сегодня"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+
+                    item {
+                        NextWateringCard(
+                            nextDate = nextWatering,
+                            timeText = timeText,
+                            daysUntil = daysUntil,
+                            dateFormatter = dateFormatter,
+                        )
+                    }
+                } else {
+                    item {
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = MaterialTheme.shapes.large,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = androidx.compose.foundation.BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline,
+                            ),
+                        ) {
+                            Text(
+                                text = "Напоминания выключены — можно включить позже на странице растения.",
+                                modifier = Modifier.padding(16.dp),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
             }
@@ -508,6 +606,36 @@ fun AddPlantScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showDatePicker = false }) { Text("Отмена") }
+            },
+        ) {
+            DatePicker(state = dateState)
+        }
+    }
+
+    if (showSaleDatePicker) {
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = saleDate
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showSaleDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dateState.selectedDateMillis?.let { millis ->
+                            val date = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            saleDateEpochDay = date.toEpochDay()
+                        }
+                        showSaleDatePicker = false
+                    },
+                ) { Text("Готово") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaleDatePicker = false }) { Text("Отмена") }
             },
         ) {
             DatePicker(state = dateState)

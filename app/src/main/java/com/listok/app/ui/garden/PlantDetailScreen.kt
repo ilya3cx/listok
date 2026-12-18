@@ -43,6 +43,8 @@ import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -60,8 +62,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -82,6 +86,7 @@ import com.listok.app.ui.common.pluralRu
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -101,7 +106,7 @@ fun PlantDetailScreen(
     onWater: () -> Unit = {},
     onUndoWater: () -> Unit = {},
     onArchive: () -> Unit = {},
-    onSell: (String) -> Unit = {},
+    onSell: (String, Long) -> Unit = { _, _ -> },
     onDelete: () -> Unit = {},
     readOnly: Boolean = false,
 ) {
@@ -111,6 +116,8 @@ fun PlantDetailScreen(
     var confirmArchive by remember { mutableStateOf(false) }
     var confirmSell by remember { mutableStateOf(false) }
     var salePriceInput by remember { mutableStateOf("") }
+    var saleDateEpochDay by remember { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    var showSaleDatePicker by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
 
     val state = plant.wateringState()
@@ -184,6 +191,7 @@ fun PlantDetailScreen(
                                     onClick = {
                                         menuExpanded = false
                                         salePriceInput = ""
+                                        saleDateEpochDay = LocalDate.now().toEpochDay()
                                         confirmSell = true
                                     },
                                 )
@@ -319,6 +327,51 @@ fun PlantDetailScreen(
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         shape = RoundedCornerShape(16.dp),
                     )
+                    Spacer(Modifier.height(12.dp))
+                    val selectedSaleDate = LocalDate.ofEpochDay(saleDateEpochDay)
+                    val selectedSaleDateText = if (selectedSaleDate == LocalDate.now()) {
+                        "Сегодня, ${selectedSaleDate.format(saleDateFormatter)}"
+                    } else {
+                        selectedSaleDate.format(saleDateFormatter)
+                    }
+                    Surface(
+                        onClick = { showSaleDatePicker = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(12.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Дата продажи",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = selectedSaleDateText,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                            Icon(
+                                imageVector = Icons.Rounded.Edit,
+                                contentDescription = "Изменить дату",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
                 }
             },
             confirmButton = {
@@ -326,7 +379,10 @@ fun PlantDetailScreen(
                     enabled = salePriceInput.isNotBlank(),
                     onClick = {
                         confirmSell = false
-                        onSell(salePriceInput.trim())
+                        onSell(
+                            salePriceInput.trim(),
+                            saleTimestampFor(LocalDate.ofEpochDay(saleDateEpochDay)),
+                        )
                     },
                 ) { Text("В продажу") }
             },
@@ -334,6 +390,36 @@ fun PlantDetailScreen(
                 TextButton(onClick = { confirmSell = false }) { Text("Отмена") }
             },
         )
+    }
+
+    if (showSaleDatePicker) {
+        val dateState = rememberDatePickerState(
+            initialSelectedDateMillis = LocalDate.ofEpochDay(saleDateEpochDay)
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli(),
+        )
+        DatePickerDialog(
+            onDismissRequest = { showSaleDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        dateState.selectedDateMillis?.let { millis ->
+                            val date = Instant.ofEpochMilli(millis)
+                                .atZone(ZoneOffset.UTC)
+                                .toLocalDate()
+                            saleDateEpochDay = date.toEpochDay()
+                        }
+                        showSaleDatePicker = false
+                    },
+                ) { Text("Готово") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSaleDatePicker = false }) { Text("Отмена") }
+            },
+        ) {
+            DatePicker(state = dateState)
+        }
     }
 
     if (confirmDelete) {

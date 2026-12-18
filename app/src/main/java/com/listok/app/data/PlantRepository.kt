@@ -101,6 +101,37 @@ class PlantRepository(context: Context) {
         scheduler.schedule(entity)
     }
 
+    /** Добавляет растение сразу в продажи: без сада и без напоминаний. */
+    suspend fun addSoldPlant(plant: PlantUi) {
+        val now = System.currentTimeMillis()
+        val soldAt = plant.soldAt ?: now
+        val price = plant.salePrice?.trim()?.ifBlank { null }
+        val entity = plant.toEntity(photoPath = plant.photoPath, createdAt = now).copy(
+            archived = false,
+            sold = true,
+            salePrice = price,
+            soldAt = soldAt,
+        )
+        db.withTransaction {
+            plantDao.upsert(entity)
+            eventDao.insert(
+                WateringEventEntity(
+                    plantId = entity.id,
+                    type = EventType.ADDED,
+                    timestamp = soldAt,
+                ),
+            )
+            eventDao.insert(
+                WateringEventEntity(
+                    plantId = entity.id,
+                    type = EventType.SOLD,
+                    timestamp = soldAt,
+                    note = price,
+                ),
+            )
+        }
+    }
+
     /** Сохраняет изменения карточки, не трогая дату добавления и историю. */
     suspend fun updatePlant(plant: PlantUi) {
         val existing = plantDao.byId(plant.id) ?: return
@@ -152,24 +183,27 @@ class PlantRepository(context: Context) {
     }
 
     /** Отправляет растение в продажу с указанной стоимостью и выключает напоминания. */
-    suspend fun sellPlant(plantId: String, price: String) {
+    suspend fun sellPlant(
+        plantId: String,
+        price: String,
+        soldAt: Long = System.currentTimeMillis(),
+    ) {
         val trimmedPrice = price.trim()
         val sold = db.withTransaction {
             val entity = plantDao.byId(plantId) ?: return@withTransaction false
-            val now = System.currentTimeMillis()
             plantDao.upsert(
                 entity.copy(
                     sold = true,
                     archived = false,
                     salePrice = trimmedPrice,
-                    soldAt = now,
+                    soldAt = soldAt,
                 ),
             )
             eventDao.insert(
                 WateringEventEntity(
                     plantId = plantId,
                     type = EventType.SOLD,
-                    timestamp = now,
+                    timestamp = soldAt,
                     note = trimmedPrice,
                 ),
             )

@@ -3,7 +3,10 @@ package com.listok.app.ui.garden
 import androidx.annotation.DrawableRes
 import androidx.compose.ui.graphics.Color
 import com.listok.app.ui.common.pluralRu
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneId
 import java.time.temporal.ChronoUnit
 import java.util.Locale
 
@@ -120,4 +123,22 @@ fun formatSalePrice(price: String?): String? {
     if (trimmed.isEmpty()) return null
     val hasCurrency = trimmed.any { it == '₽' || it == '$' || it == '€' || it.isLetter() }
     return if (hasCurrency) trimmed else "$trimmed ₽"
+}
+
+/** Числовая часть стоимости для подсчёта общей суммы продаж. */
+fun salePriceValue(price: String?): Long =
+    price.orEmpty().filter(Char::isDigit).toLongOrNull() ?: 0L
+
+/** Дата продажи из сохранённой метки времени. */
+fun saleDateFromTimestamp(millis: Long): LocalDate =
+    Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+
+/** Метка времени для выбранной даты продажи (с текущим временем суток). */
+fun saleTimestampFor(date: LocalDate): Long =
+    date.atTime(LocalTime.now()).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+/** Общая сумма продаж с пробелами между разрядами. */
+fun formatSaleTotal(total: Long): String {
+    val grouped = String.format(Locale.ROOT, "%,d", total).replace(',', ' ')
+    return "$grouped ₽"
 }
