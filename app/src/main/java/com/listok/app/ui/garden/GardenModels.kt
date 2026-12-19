@@ -27,7 +27,7 @@ enum class GardenView {
 
 /** Порядок растений в саду. */
 enum class GardenSort(val title: String) {
-    NONE("Без сортировки"),
+    ALPHABETICAL("По алфавиту"),
     WATERING_DATE("По дате полива"),
     STATUS("По статусу"),
 }

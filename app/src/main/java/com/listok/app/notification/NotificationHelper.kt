@@ -32,6 +32,9 @@ object NotificationHelper {
     const val EXTRA_POSTPONE_PLANT_ID = "postpone_plant_id"
     const val EXTRA_POSTPONE_ALL_DUE = "postpone_all_due"
 
+    /** Нажатие на само уведомление открывает сад с фильтром «Пора полить». */
+    const val EXTRA_OPEN_DUE = "open_due"
+
     /** Идентификатор единственного сводного уведомления. */
     const val SUMMARY_NOTIFICATION_ID = -1001
 
@@ -137,7 +140,10 @@ object NotificationHelper {
             context,
             SUMMARY_REQUEST_CODE,
             Intent(context, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                    Intent.FLAG_ACTIVITY_SINGLE_TOP
+                putExtra(EXTRA_OPEN_DUE, true)
             },
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )

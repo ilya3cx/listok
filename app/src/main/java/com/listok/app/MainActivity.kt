@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.listok.app.data.PlantRepository
 import com.listok.app.ui.garden.AddPlantScreen
+import com.listok.app.ui.garden.GardenFilter
 import com.listok.app.ui.garden.GardenScreen
 import com.listok.app.ui.garden.PlantDetailScreen
 import com.listok.app.ui.garden.PlantUi
@@ -77,16 +78,20 @@ import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     private var postponeLaunch by mutableStateOf<PostponeLaunch?>(null)
+    private var openDueLaunch by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         NotificationHelper.ensureChannel(this)
         postponeLaunch = parsePostponeLaunch(intent)
+        openDueLaunch = parseOpenDue(intent)
         setContent {
             ListokApp(
                 postponeLaunch = postponeLaunch,
                 onPostponeLaunchConsumed = { postponeLaunch = null },
+                openDueLaunch = openDueLaunch,
+                onOpenDueLaunchConsumed = { openDueLaunch = false },
             )
         }
     }
@@ -95,6 +100,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         parsePostponeLaunch(intent)?.let { postponeLaunch = it }
+        if (parseOpenDue(intent)) openDueLaunch = true
     }
 }
 
@@ -116,6 +122,13 @@ private fun parsePostponeLaunch(intent: Intent?): PostponeLaunch? {
     )
 }
 
+private fun parseOpenDue(intent: Intent?): Boolean {
+    if (intent == null) return false
+    val openDue = intent.getBooleanExtra(NotificationHelper.EXTRA_OPEN_DUE, false)
+    intent.removeExtra(NotificationHelper.EXTRA_OPEN_DUE)
+    return openDue
+}
+
 private enum class Tab(val label: String, val icon: ImageVector) {
     GARDEN("Сад", Icons.Rounded.LocalFlorist),
     HISTORY("История", Icons.Rounded.History),
@@ -126,6 +139,8 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 private fun ListokApp(
     postponeLaunch: PostponeLaunch?,
     onPostponeLaunchConsumed: () -> Unit,
+    openDueLaunch: Boolean,
+    onOpenDueLaunchConsumed: () -> Unit,
 ) {
     val context = LocalContext.current
     val settingsPrefs = remember {
@@ -174,6 +189,8 @@ private fun ListokApp(
                 postponeAllDue = false
                 postponePlantId = plant.id
             },
+            openDue = openDueLaunch,
+            onOpenDueConsumed = onOpenDueLaunchConsumed,
         )
 
         if (showPostponeDialog && postponeBaseDate != null) {
@@ -229,6 +246,8 @@ private fun ListokContent(
     onAccentSelect: (AccentOption) -> Unit,
     snackbarHostState: SnackbarHostState,
     onPostponePlant: (PlantUi) -> Unit,
+    openDue: Boolean,
+    onOpenDueConsumed: () -> Unit,
 ) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showAddPlant by rememberSaveable { mutableStateOf(false) }
@@ -238,6 +257,7 @@ private fun ListokContent(
     var showSales by rememberSaveable { mutableStateOf(false) }
     var showAddSale by rememberSaveable { mutableStateOf(false) }
     var previewPlantId by rememberSaveable { mutableStateOf<String?>(null) }
+    var gardenFilter by rememberSaveable { mutableStateOf(GardenFilter.ALL) }
     val tabs = remember { listOf(Tab.GARDEN, Tab.HISTORY, Tab.SETTINGS) }
     val currentTab = tabs[tabIndex]
     val scope = rememberCoroutineScope()
@@ -248,6 +268,20 @@ private fun ListokContent(
     val history by repository.history.collectAsState(initial = emptyList())
     val archivedPlants by repository.archivedPlants.collectAsState(initial = emptyList())
     val soldPlants by repository.soldPlants.collectAsState(initial = emptyList())
+
+    LaunchedEffect(openDue) {
+        if (!openDue) return@LaunchedEffect
+        tabIndex = 0
+        gardenFilter = GardenFilter.DUE
+        showAddPlant = false
+        editingPlantId = null
+        showAddSale = false
+        previewPlantId = null
+        showArchive = false
+        showSales = false
+        detailPlantId = null
+        onOpenDueConsumed()
+    }
 
     val notificationPrefs = remember {
         context.getSharedPreferences("listok_notifications", Context.MODE_PRIVATE)
@@ -574,6 +608,9 @@ private fun ListokContent(
                     Tab.GARDEN -> GardenScreen(
                         plants = plants,
                         snackbarHostState = snackbarHostState,
+                        filter = gardenFilter,
+                        onFilterSelect = { gardenFilter = it },
+                        onOpenDue = { gardenFilter = GardenFilter.DUE },
                         onAddPlant = { showAddPlant = true },
                         onOpenPlant = { detailPlantId = it.id },
                         onWater = waterPlant,

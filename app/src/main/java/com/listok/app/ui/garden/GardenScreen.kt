@@ -76,11 +76,15 @@ import com.listok.app.ui.theme.Peach
 import com.listok.app.ui.theme.PeachInk
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.util.Locale
 
 @Composable
 fun GardenScreen(
     plants: List<PlantUi>,
     snackbarHostState: SnackbarHostState,
+    filter: GardenFilter,
+    onFilterSelect: (GardenFilter) -> Unit,
+    onOpenDue: () -> Unit,
     onAddPlant: () -> Unit,
     onOpenPlant: (PlantUi) -> Unit,
     onWater: (PlantUi) -> Unit,
@@ -88,9 +92,8 @@ fun GardenScreen(
     onPostpone: (PlantUi) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var filter by remember { mutableStateOf(GardenFilter.ALL) }
     var view by rememberSaveable { mutableStateOf(GardenView.GRID) }
-    var sort by rememberSaveable { mutableStateOf(GardenSort.NONE) }
+    var sort by rememberSaveable { mutableStateOf(GardenSort.ALPHABETICAL) }
     val scope = rememberCoroutineScope()
 
     val today = LocalDate.now()
@@ -116,7 +119,10 @@ fun GardenScreen(
     }
 
     val sortedPlants = when (sort) {
-        GardenSort.NONE -> filteredPlants
+        GardenSort.ALPHABETICAL -> filteredPlants.sortedWith(
+            compareBy<PlantUi> { it.name.trim().lowercase(Locale.ROOT) }
+                .thenBy { it.name },
+        )
         GardenSort.WATERING_DATE -> filteredPlants.sortedWith(
             compareBy<PlantUi> { it.nextWatering }
                 .thenBy { it.reminderHour * 60 + it.reminderMinute },
@@ -150,7 +156,8 @@ fun GardenScreen(
             overdueCount = overdueCount,
             soonCount = soonCount,
             filter = filter,
-            onFilterSelect = { filter = it },
+            onFilterSelect = onFilterSelect,
+            onOpenDue = onOpenDue,
             view = view,
             onViewSelect = { view = it },
             sort = sort,
@@ -178,7 +185,7 @@ fun GardenScreen(
                     onWater = { water(plant) },
                     onUndo = { onUndoWater(plant) },
                     onPostpone = { onPostpone(plant) },
-                    modifier = if (sort == GardenSort.NONE) Modifier else Modifier.animateItem(),
+                    modifier = Modifier.animateItem(),
                 )
             }
 
@@ -202,7 +209,7 @@ fun GardenScreen(
                     onWater = { water(plant) },
                     onUndo = { onUndoWater(plant) },
                     onPostpone = { onPostpone(plant) },
-                    modifier = if (sort == GardenSort.NONE) Modifier else Modifier.animateItem(),
+                    modifier = Modifier.animateItem(),
                 )
             }
 
@@ -226,7 +233,7 @@ fun GardenScreen(
                     onWater = { water(plant) },
                     onUndo = { onUndoWater(plant) },
                     onPostpone = { onPostpone(plant) },
-                    modifier = if (sort == GardenSort.NONE) Modifier else Modifier.animateItem(),
+                    modifier = Modifier.animateItem(),
                 )
             }
 
@@ -247,6 +254,7 @@ private fun GardenTop(
     soonCount: Int,
     filter: GardenFilter,
     onFilterSelect: (GardenFilter) -> Unit,
+    onOpenDue: () -> Unit,
     view: GardenView,
     onViewSelect: (GardenView) -> Unit,
     sort: GardenSort,
@@ -259,6 +267,7 @@ private fun GardenTop(
             dueCount = dueCount,
             overdueCount = overdueCount,
             totalCount = plants.size,
+            onClick = onOpenDue,
         )
 
         Spacer(Modifier.height(16.dp))
@@ -289,10 +298,13 @@ private fun SummaryCard(
     dueCount: Int,
     overdueCount: Int,
     totalCount: Int,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
         shape = MaterialTheme.shapes.extraLarge,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant,
@@ -513,28 +525,19 @@ private fun SortMenu(
     onSelect: (GardenSort) -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
-    val active = sort != GardenSort.NONE
 
     Box {
         Surface(
             onClick = { expanded = true },
             shape = CircleShape,
-            color = if (active) {
-                MaterialTheme.colorScheme.primary
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
+            color = MaterialTheme.colorScheme.primary,
             modifier = Modifier.size(36.dp),
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
                     imageVector = Icons.Rounded.SwapVert,
                     contentDescription = "Сортировка",
-                    tint = if (active) {
-                        MaterialTheme.colorScheme.onPrimary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(19.dp),
                 )
             }
