@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.LocalFlorist
+import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewHeadline
@@ -66,6 +67,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.listok.app.ui.common.LocalPhoto
@@ -83,6 +85,7 @@ fun GardenScreen(
     onOpenPlant: (PlantUi) -> Unit,
     onWater: (PlantUi) -> Unit,
     onUndoWater: (PlantUi) -> Unit,
+    onPostpone: (PlantUi) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var filter by remember { mutableStateOf(GardenFilter.ALL) }
@@ -174,6 +177,7 @@ fun GardenScreen(
                     onEdit = { onOpenPlant(plant) },
                     onWater = { water(plant) },
                     onUndo = { onUndoWater(plant) },
+                    onPostpone = { onPostpone(plant) },
                     modifier = if (sort == GardenSort.NONE) Modifier else Modifier.animateItem(),
                 )
             }
@@ -197,6 +201,7 @@ fun GardenScreen(
                     onEdit = { onOpenPlant(plant) },
                     onWater = { water(plant) },
                     onUndo = { onUndoWater(plant) },
+                    onPostpone = { onPostpone(plant) },
                     modifier = if (sort == GardenSort.NONE) Modifier else Modifier.animateItem(),
                 )
             }
@@ -220,6 +225,7 @@ fun GardenScreen(
                     onEdit = { onOpenPlant(plant) },
                     onWater = { water(plant) },
                     onUndo = { onUndoWater(plant) },
+                    onPostpone = { onPostpone(plant) },
                     modifier = if (sort == GardenSort.NONE) Modifier else Modifier.animateItem(),
                 )
             }
@@ -641,6 +647,7 @@ private fun PlantGridCard(
     onEdit: () -> Unit,
     onWater: () -> Unit,
     onUndo: () -> Unit,
+    onPostpone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val watered = state.wateredToday
@@ -689,13 +696,19 @@ private fun PlantGridCard(
                 StatusText(status = state.status, text = state.text)
 
                 Spacer(Modifier.height(10.dp))
-                WaterControl(
-                    watered = watered,
-                    onWater = onWater,
-                    onUndo = onUndo,
-                    modifier = Modifier.fillMaxWidth(),
-                    expanded = true,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    WaterControl(
+                        watered = watered,
+                        onWater = onWater,
+                        onUndo = onUndo,
+                        modifier = Modifier.weight(1f),
+                        expanded = true,
+                    )
+                    if (plant.remindersEnabled) {
+                        Spacer(Modifier.width(8.dp))
+                        PostponeCircleButton(onClick = onPostpone, buttonSize = 40.dp)
+                    }
+                }
             }
         }
     }
@@ -708,6 +721,7 @@ private fun PlantListCard(
     onEdit: () -> Unit,
     onWater: () -> Unit,
     onUndo: () -> Unit,
+    onPostpone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val watered = state.wateredToday
@@ -757,7 +771,12 @@ private fun PlantListCard(
                     StatusText(status = state.status, text = state.text)
                 }
 
-                Spacer(Modifier.width(12.dp))
+                Spacer(Modifier.width(10.dp))
+
+                if (plant.remindersEnabled) {
+                    PostponeCircleButton(onClick = onPostpone, buttonSize = 40.dp)
+                    Spacer(Modifier.width(8.dp))
+                }
 
                 WaterControl(
                     watered = watered,
@@ -777,6 +796,7 @@ private fun PlantCompactRow(
     onEdit: () -> Unit,
     onWater: () -> Unit,
     onUndo: () -> Unit,
+    onPostpone: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val watered = state.wateredToday
@@ -836,7 +856,12 @@ private fun PlantCompactRow(
                 StatusText(status = state.status, text = state.text)
             }
 
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
+
+            if (plant.remindersEnabled) {
+                PostponeCircleButton(onClick = onPostpone, buttonSize = 42.dp)
+                Spacer(Modifier.width(6.dp))
+            }
 
             CompactWaterControl(
                 watered = watered,
@@ -964,6 +989,30 @@ private fun WaterControl(
                     color = MaterialTheme.colorScheme.primary,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun PostponeCircleButton(
+    onClick: () -> Unit,
+    buttonSize: Dp,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier.size(buttonSize),
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = Icons.Rounded.Schedule,
+                contentDescription = "Отложить полив",
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
         }
     }
 }

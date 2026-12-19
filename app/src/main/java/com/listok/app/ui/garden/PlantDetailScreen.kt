@@ -52,6 +52,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -105,6 +106,7 @@ fun PlantDetailScreen(
     onEdit: () -> Unit = {},
     onWater: () -> Unit = {},
     onUndoWater: () -> Unit = {},
+    onPostpone: () -> Unit = {},
     onArchive: () -> Unit = {},
     onSell: (String, Long) -> Unit = { _, _ -> },
     onDelete: () -> Unit = {},
@@ -254,6 +256,26 @@ fun PlantDetailScreen(
                         onWater = onWater,
                         onUndoWater = onUndoWater,
                     )
+                }
+                if (plant.remindersEnabled) {
+                    item {
+                        OutlinedButton(
+                            onClick = onPostpone,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp),
+                            shape = CircleShape,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = null,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Отложить полив", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
                 }
             }
 
@@ -807,6 +829,8 @@ private fun HistoryItem(
         HistoryType.SOLD -> Icons.Rounded.Sell to (
             formatSalePrice(entry.note)?.let { "Продано за $it" } ?: "Продано"
         )
+        HistoryType.POSTPONED -> Icons.Rounded.Schedule to
+            postponedHistoryLabel(entry.note, dateFormatter)
         HistoryType.RESTORED -> Icons.Rounded.Restore to "Возвращено в сад"
         HistoryType.UNKNOWN -> Icons.Rounded.History to "Событие"
     }

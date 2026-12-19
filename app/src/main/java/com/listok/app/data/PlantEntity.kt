@@ -61,6 +61,7 @@ object EventType {
     const val SCHEDULE = "schedule"
     const val ARCHIVED = "archived"
     const val SOLD = "sold"
+    const val POSTPONED = "postponed"
     const val RESTORED = "restored"
 }
 

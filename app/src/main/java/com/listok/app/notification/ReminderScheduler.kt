@@ -39,14 +39,6 @@ class ReminderScheduler(private val context: Context) {
         )
     }
 
-    fun snooze(plantId: String, delayMs: Long = SNOOZE_DELAY_MS) {
-        alarmManager.setAndAllowWhileIdle(
-            AlarmManager.RTC_WAKEUP,
-            System.currentTimeMillis() + delayMs,
-            pendingIntent(plantId),
-        )
-    }
-
     fun cancel(plantId: String) {
         alarmManager.cancel(pendingIntent(plantId))
     }
@@ -68,6 +60,5 @@ class ReminderScheduler(private val context: Context) {
 
     companion object {
         private const val OVERDUE_DELAY_MS = 60_000L
-        const val SNOOZE_DELAY_MS = 60L * 60L * 1000L
     }
 }

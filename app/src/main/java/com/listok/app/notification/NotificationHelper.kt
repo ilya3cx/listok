@@ -28,8 +28,9 @@ object NotificationHelper {
     const val ACTION_SHOW = "com.listok.app.action.SHOW_REMINDER"
     const val ACTION_WATER = "com.listok.app.action.WATER"
     const val ACTION_WATER_ALL = "com.listok.app.action.WATER_ALL"
-    const val ACTION_SNOOZE = "com.listok.app.action.SNOOZE"
-    const val ACTION_SNOOZE_ALL = "com.listok.app.action.SNOOZE_ALL"
+    /** Дополнительные поля для открытия выбора срока переноса из уведомления. */
+    const val EXTRA_POSTPONE_PLANT_ID = "postpone_plant_id"
+    const val EXTRA_POSTPONE_ALL_DUE = "postpone_all_due"
 
     /** Идентификатор единственного сводного уведомления. */
     const val SUMMARY_NOTIFICATION_ID = -1001
@@ -83,7 +84,7 @@ object NotificationHelper {
         }
     }
 
-    /** Растения, которым пора полить прямо сейчас, без отложенных на час. */
+    /** Растения, которым пора полить прямо сейчас (старые snooze-отметки пропускаются). */
     suspend fun duePlants(context: Context): List<PlantEntity> {
         val plants = ListokDatabase.get(context).plants().all()
         return duePlants(context, plants)
@@ -113,11 +114,11 @@ object NotificationHelper {
             )
     }
 
-    fun snooze(context: Context, plantIds: Collection<String>) {
+    /** Снимает старое откладывание уведомления на час после переноса даты полива. */
+    fun clearSnooze(context: Context, plantIds: Collection<String>) {
         if (plantIds.isEmpty()) return
-        val until = System.currentTimeMillis() + ReminderScheduler.SNOOZE_DELAY_MS
         val editor = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
-        plantIds.forEach { editor.putLong(SNOOZE_PREFIX + it, until) }
+        plantIds.forEach { editor.remove(SNOOZE_PREFIX + it) }
         editor.apply()
     }
 
@@ -170,12 +171,11 @@ object NotificationHelper {
                 )
                 .addAction(
                     0,
-                    "Отложить на час",
-                    actionIntent(
+                    "Отложить",
+                    postponeActionIntent(
                         context = context,
                         plantId = plant.id,
-                        action = ACTION_SNOOZE,
-                        receiver = SnoozeReceiver::class.java,
+                        allDue = false,
                         offset = 2,
                     ),
                 )
@@ -193,11 +193,11 @@ object NotificationHelper {
                 )
                 .addAction(
                     0,
-                    "Отложить на час",
-                    summaryActionIntent(
+                    "Отложить все",
+                    postponeActionIntent(
                         context = context,
-                        action = ACTION_SNOOZE_ALL,
-                        receiver = SnoozeReceiver::class.java,
+                        plantId = null,
+                        allDue = true,
                         offset = 2,
                     ),
                 )
@@ -238,6 +238,35 @@ object NotificationHelper {
         },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+
+    private fun postponeActionIntent(
+        context: Context,
+        plantId: String?,
+        allDue: Boolean,
+        offset: Int,
+    ): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+            if (allDue) {
+                putExtra(EXTRA_POSTPONE_ALL_DUE, true)
+            } else {
+                putExtra(EXTRA_POSTPONE_PLANT_ID, plantId)
+            }
+        }
+        val code = if (allDue) {
+            SUMMARY_REQUEST_CODE - offset
+        } else {
+            requestCode(plantId.orEmpty()) + offset
+        }
+        return PendingIntent.getActivity(
+            context,
+            code,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
     fun cancelSummary(context: Context) {
         NotificationManagerCompat.from(context).cancel(SUMMARY_NOTIFICATION_ID)

@@ -81,6 +81,16 @@ interface EventDao {
     )
     suspend fun latestWatered(plantId: String): WateringEventEntity?
 
+    @Query(
+        """
+        SELECT * FROM events
+        WHERE plantId = :plantId
+        ORDER BY timestamp DESC, id DESC
+        LIMIT 1
+        """,
+    )
+    suspend fun latestForPlant(plantId: String): WateringEventEntity?
+
     @Query("SELECT * FROM events ORDER BY timestamp ASC, id ASC")
     suspend fun all(): List<WateringEventEntity>
 

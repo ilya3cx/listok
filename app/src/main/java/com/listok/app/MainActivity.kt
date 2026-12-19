@@ -2,6 +2,7 @@ package com.listok.app
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -59,6 +60,8 @@ import com.listok.app.ui.garden.AddPlantScreen
 import com.listok.app.ui.garden.GardenScreen
 import com.listok.app.ui.garden.PlantDetailScreen
 import com.listok.app.ui.garden.PlantUi
+import com.listok.app.ui.garden.PostponeDialog
+import com.listok.app.ui.common.pluralRu
 import com.listok.app.notification.NotificationHelper
 import com.listok.app.ui.archive.ArchiveScreen
 import com.listok.app.ui.history.HistoryScreen
@@ -69,16 +72,48 @@ import com.listok.app.ui.theme.ListokTheme
 import com.listok.app.ui.theme.accentOption
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
+    private var postponeLaunch by mutableStateOf<PostponeLaunch?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         NotificationHelper.ensureChannel(this)
+        postponeLaunch = parsePostponeLaunch(intent)
         setContent {
-            ListokApp()
+            ListokApp(
+                postponeLaunch = postponeLaunch,
+                onPostponeLaunchConsumed = { postponeLaunch = null },
+            )
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        parsePostponeLaunch(intent)?.let { postponeLaunch = it }
+    }
+}
+
+private data class PostponeLaunch(
+    val plantId: String? = null,
+    val allDue: Boolean = false,
+)
+
+private fun parsePostponeLaunch(intent: Intent?): PostponeLaunch? {
+    if (intent == null) return null
+    val allDue = intent.getBooleanExtra(NotificationHelper.EXTRA_POSTPONE_ALL_DUE, false)
+    val plantId = intent.getStringExtra(NotificationHelper.EXTRA_POSTPONE_PLANT_ID)
+    if (!allDue && plantId == null) return null
+    intent.removeExtra(NotificationHelper.EXTRA_POSTPONE_ALL_DUE)
+    intent.removeExtra(NotificationHelper.EXTRA_POSTPONE_PLANT_ID)
+    return PostponeLaunch(
+        plantId = if (allDue) null else plantId,
+        allDue = allDue,
+    )
 }
 
 private enum class Tab(val label: String, val icon: ImageVector) {
@@ -88,7 +123,10 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun ListokApp() {
+private fun ListokApp(
+    postponeLaunch: PostponeLaunch?,
+    onPostponeLaunchConsumed: () -> Unit,
+) {
     val context = LocalContext.current
     val settingsPrefs = remember {
         context.getSharedPreferences("listok_settings", Context.MODE_PRIVATE)
@@ -97,6 +135,32 @@ private fun ListokApp() {
         mutableStateOf(settingsPrefs.getString(KEY_ACCENT, "lime") ?: "lime")
     }
     val accent = remember(accentKey) { accentOption(accentKey) }
+    val scope = rememberCoroutineScope()
+    val repository = remember { PlantRepository(context) }
+    val plants by repository.plants.collectAsState(initial = emptyList())
+    val snackbarHostState = remember { SnackbarHostState() }
+    var postponePlantId by rememberSaveable { mutableStateOf<String?>(null) }
+    var postponeAllDue by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(postponeLaunch) {
+        val launch = postponeLaunch ?: return@LaunchedEffect
+        postponeAllDue = launch.allDue
+        postponePlantId = if (launch.allDue) null else launch.plantId
+        onPostponeLaunchConsumed()
+    }
+
+    val postponedPlant = postponePlantId?.let { id -> plants.firstOrNull { it.id == id } }
+    val showPostponeDialog = postponeAllDue || postponedPlant != null
+    val today = LocalDate.now()
+    val postponeBaseDate = if (postponeAllDue) {
+        today
+    } else {
+        postponedPlant?.let { plant ->
+            if (plant.nextWatering.isBefore(today)) today else plant.nextWatering
+        }
+    }
+    val ruLocale = remember { Locale.forLanguageTag("ru") }
+    val snackbarDateFormatter = remember { DateTimeFormatter.ofPattern("d MMMM", ruLocale) }
 
     ListokTheme(accent = accent) {
         ListokContent(
@@ -105,7 +169,57 @@ private fun ListokApp() {
                 accentKey = option.key
                 settingsPrefs.edit().putString(KEY_ACCENT, option.key).apply()
             },
+            snackbarHostState = snackbarHostState,
+            onPostponePlant = { plant ->
+                postponeAllDue = false
+                postponePlantId = plant.id
+            },
         )
+
+        if (showPostponeDialog && postponeBaseDate != null) {
+            PostponeDialog(
+                plantName = postponedPlant?.name,
+                allDue = postponeAllDue,
+                baseDate = postponeBaseDate,
+                onDismiss = {
+                    postponeAllDue = false
+                    postponePlantId = null
+                },
+                onConfirm = { days ->
+                    val allDue = postponeAllDue
+                    val plantId = postponePlantId
+                    val plantName = postponedPlant?.name
+                    postponeAllDue = false
+                    postponePlantId = null
+                    scope.launch {
+                        val ids = if (allDue) {
+                            NotificationHelper.duePlants(context).map { it.id }
+                        } else {
+                            listOfNotNull(plantId)
+                        }
+                        if (ids.isEmpty()) return@launch
+                        val shifted = repository.postponePlants(ids, days)
+                        val message = when {
+                            shifted.isEmpty() -> "Не удалось отложить полив"
+                            allDue -> {
+                                val until = shifted.values.maxOrNull()
+                                "Полив отложен: ${shifted.size} ${
+                                    pluralRu(shifted.size, "растение", "растения", "растений")
+                                } · до ${until?.format(snackbarDateFormatter)}"
+                            }
+                            else -> {
+                                val until = shifted[plantId]?.format(snackbarDateFormatter)
+                                "«${plantName ?: "Растение"}»: полив отложен до $until"
+                            }
+                        }
+                        snackbarHostState.showSnackbar(
+                            message = message,
+                            duration = SnackbarDuration.Short,
+                        )
+                    }
+                },
+            )
+        }
     }
 }
 
@@ -113,6 +227,8 @@ private fun ListokApp() {
 private fun ListokContent(
     accent: AccentOption,
     onAccentSelect: (AccentOption) -> Unit,
+    snackbarHostState: SnackbarHostState,
+    onPostponePlant: (PlantUi) -> Unit,
 ) {
     var tabIndex by rememberSaveable { mutableIntStateOf(0) }
     var showAddPlant by rememberSaveable { mutableStateOf(false) }
@@ -124,7 +240,6 @@ private fun ListokContent(
     var previewPlantId by rememberSaveable { mutableStateOf<String?>(null) }
     val tabs = remember { listOf(Tab.GARDEN, Tab.HISTORY, Tab.SETTINGS) }
     val currentTab = tabs[tabIndex]
-    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
     val context = LocalContext.current
@@ -363,6 +478,7 @@ private fun ListokContent(
             onEdit = { editingPlantId = detailPlant.id },
             onWater = { waterPlant(detailPlant) },
             onUndoWater = { undoWaterPlant(detailPlant) },
+            onPostpone = { onPostponePlant(detailPlant) },
             onArchive = {
                 scope.launch {
                     repository.archivePlant(detailPlant.id)
@@ -462,6 +578,7 @@ private fun ListokContent(
                         onOpenPlant = { detailPlantId = it.id },
                         onWater = waterPlant,
                         onUndoWater = undoWaterPlant,
+                        onPostpone = onPostponePlant,
                     )
 
                     Tab.HISTORY -> HistoryScreen(entries = history)

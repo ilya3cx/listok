@@ -27,7 +27,7 @@ import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
 /** Тип события истории. */
-enum class HistoryType { WATERED, ADDED, NOTE, SCHEDULE, ARCHIVED, SOLD, RESTORED, UNKNOWN }
+enum class HistoryType { WATERED, ADDED, NOTE, SCHEDULE, ARCHIVED, SOLD, POSTPONED, RESTORED, UNKNOWN }
 
 data class HistoryEntry(
     val id: Long,
@@ -259,6 +259,51 @@ class PlantRepository(context: Context) {
     }
 
     /**
+     * Откладывает полив на указанное число дней. Если растение уже просрочено,
+     * отсчёт идёт от сегодняшнего дня, иначе — от запланированной даты.
+     * Напоминание переносится на новую дату, а после полива обычный интервал
+     * продолжает действовать от фактического дня полива.
+     */
+    suspend fun postponePlants(
+        plantIds: Collection<String>,
+        days: Int,
+    ): Map<String, LocalDate> {
+        if (days !in 1..365) return emptyMap()
+        val today = LocalDate.now()
+        val now = System.currentTimeMillis()
+        val shifted = mutableMapOf<String, LocalDate>()
+
+        db.withTransaction {
+            plantIds.distinct().forEach { plantId ->
+                val entity = plantDao.byId(plantId) ?: return@forEach
+                if (!entity.remindersEnabled || entity.archived || entity.sold) return@forEach
+                val planned = LocalDate.ofEpochDay(entity.nextWateringEpochDay)
+                val base = if (planned.isBefore(today)) today else planned
+                val target = base.plusDays(days.toLong())
+                plantDao.upsert(entity.copy(nextWateringEpochDay = target.toEpochDay()))
+                eventDao.insert(
+                    WateringEventEntity(
+                        plantId = plantId,
+                        type = EventType.POSTPONED,
+                        timestamp = now,
+                        note = target.toEpochDay().toString(),
+                    ),
+                )
+                shifted[plantId] = target
+            }
+        }
+
+        if (shifted.isNotEmpty()) {
+            NotificationHelper.clearSnooze(appContext, shifted.keys)
+            shifted.keys.forEach { plantId ->
+                plantDao.byId(plantId)?.let(scheduler::schedule)
+            }
+            NotificationHelper.refresh(appContext)
+        }
+        return shifted
+    }
+
+    /**
      * Отмечает полив: пишет событие в историю и сдвигает следующий полив
      * на полный интервал от сегодняшнего дня. В событии сохраняется прежнее
      * расписание, чтобы полив можно было отменить даже после перезапуска.
@@ -295,9 +340,15 @@ class PlantRepository(context: Context) {
         return watered
     }
 
-    /** Можно ли отменить последний полив: для него сохранён снимок расписания. */
-    suspend fun canUndoWatering(plantId: String): Boolean =
-        eventDao.latestWatered(plantId)?.previousNextWateringEpochDay != null
+    /**
+     * Можно ли отменить последний полив: для него сохранён снимок расписания,
+     * а более поздних событий (например, переноса полива) нет.
+     */
+    suspend fun canUndoWatering(plantId: String): Boolean {
+        val latest = eventDao.latestForPlant(plantId) ?: return false
+        return latest.type == EventType.WATERED &&
+            latest.previousNextWateringEpochDay != null
+    }
 
     /**
      * Отменяет последний полив: возвращает прежнее расписание и удаляет
@@ -306,7 +357,9 @@ class PlantRepository(context: Context) {
     suspend fun undoLastWatering(plantId: String): Boolean {
         val undone = db.withTransaction {
             val entity = plantDao.byId(plantId) ?: return@withTransaction false
-            val event = eventDao.latestWatered(plantId) ?: return@withTransaction false
+            val event = eventDao.latestForPlant(plantId)
+                ?.takeIf { it.type == EventType.WATERED }
+                ?: return@withTransaction false
             val previousNext = event.previousNextWateringEpochDay
                 ?: return@withTransaction false
 
@@ -596,6 +649,7 @@ class PlantRepository(context: Context) {
             EventType.SCHEDULE -> HistoryType.SCHEDULE
             EventType.ARCHIVED -> HistoryType.ARCHIVED
             EventType.SOLD -> HistoryType.SOLD
+            EventType.POSTPONED -> HistoryType.POSTPONED
             EventType.RESTORED -> HistoryType.RESTORED
             else -> HistoryType.UNKNOWN
         },

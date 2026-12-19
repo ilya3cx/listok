@@ -47,6 +47,7 @@ import com.listok.app.data.HistoryType
 import com.listok.app.ui.common.LocalPhoto
 import com.listok.app.ui.garden.formatSalePrice
 import com.listok.app.ui.garden.placeholderColorsFor
+import com.listok.app.ui.garden.postponedHistoryLabel
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -112,6 +113,7 @@ fun HistoryScreen(
                         .atZone(ZoneId.systemDefault())
                         .toLocalDateTime()
                         .format(timeFormatter),
+                    dateFormatter = dateFormatter,
                 )
                 Spacer(Modifier.height(8.dp))
             }
@@ -120,7 +122,11 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun HistoryRow(entry: HistoryEntry, timeText: String) {
+private fun HistoryRow(
+    entry: HistoryEntry,
+    timeText: String,
+    dateFormatter: DateTimeFormatter,
+) {
     val (icon, label, lime) = when (entry.type) {
         HistoryType.WATERED -> Triple(Icons.Rounded.WaterDrop, "Полито", true)
         HistoryType.ADDED -> Triple(Icons.Rounded.Add, "Добавлено растение", false)
@@ -131,6 +137,11 @@ private fun HistoryRow(entry: HistoryEntry, timeText: String) {
             Icons.Rounded.Sell,
             formatSalePrice(entry.note)?.let { "Продано за $it" } ?: "Продано",
             true,
+        )
+        HistoryType.POSTPONED -> Triple(
+            Icons.Rounded.Schedule,
+            postponedHistoryLabel(entry.note, dateFormatter),
+            false,
         )
         HistoryType.RESTORED -> Triple(Icons.Rounded.Restore, "Возвращено в сад", false)
         HistoryType.UNKNOWN -> Triple(Icons.Rounded.History, "Событие", false)
